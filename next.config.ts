@@ -38,6 +38,8 @@ const securityHeaders = [
 
 const nextConfig: NextConfig = {
   poweredByHeader: false,
+  // Hide the Next.js dev badge (bottom-left). Errors still surface in dev.
+  devIndicators: false,
   cacheComponents: true,
   partialPrefetching: true,
   turbopack: {
