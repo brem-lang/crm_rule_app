@@ -4,11 +4,27 @@ import { useRouter } from "next/navigation";
 import { useRef, useState } from "react";
 import { FilterIcon, XIcon } from "@/components/ui/icons";
 import { countryName } from "@/lib/rules/countries";
-import { FILTER_KEYS, FILTER_LABELS, activeFilterCount, hrefFor, type FilterKey, type RuleQuery } from "@/lib/rules/query";
+import { FILTER_KEYS, FILTER_LABELS, PRIORITY_TYPES, SINGLE_VALUE, activeFilterCount, hrefFor, type FilterKey, type RuleQuery } from "@/lib/rules/query";
+import type { RuleFacets } from "@/lib/rules/repository";
 
 type Facets = Record<FilterKey, string[]>;
+type Option = { value: string; label: string };
 
-export function FilterDialog({ query, facets }: { query: RuleQuery; facets: Facets }) {
+function optionsFor(key: FilterKey, facets: RuleFacets): Option[] {
+  switch (key) {
+    case "affiliate":
+    case "advertiser":
+      return facets[key].map((p) => ({ value: p.id, label: p.active ? p.name : `${p.name} (inactive)` }));
+    case "country":
+      return facets.country
+        .map((c) => ({ value: c, label: `${countryName(c)} (${c})` }))
+        .sort((a, b) => a.label.localeCompare(b.label));
+    case "type":
+      return PRIORITY_TYPES.map((t) => ({ value: t, label: t === "primary" ? "Primary" : "Fallback" }));
+  }
+}
+
+export function FilterDialog({ query, facets }: { query: RuleQuery; facets: RuleFacets }) {
   const router = useRouter();
   const dialog = useRef<HTMLDialogElement>(null);
   const [draft, setDraft] = useState<Facets>(() => pickFilters(query));
@@ -22,7 +38,11 @@ export function FilterDialog({ query, facets }: { query: RuleQuery; facets: Face
   function toggle(key: FilterKey, value: string) {
     setDraft((d) => ({
       ...d,
-      [key]: d[key].includes(value) ? d[key].filter((v) => v !== value) : [...d[key], value],
+      [key]: d[key].includes(value)
+        ? d[key].filter((v) => v !== value)
+        : SINGLE_VALUE[key]
+          ? [value]
+          : [...d[key], value],
     }));
   }
 
@@ -65,9 +85,12 @@ export function FilterDialog({ query, facets }: { query: RuleQuery; facets: Face
           <div className="flex-1 space-y-5 overflow-y-auto px-5 py-4">
             {FILTER_KEYS.map((key) => (
               <fieldset key={key}>
-                <legend className="mb-2 text-sm font-medium text-slate-700">{FILTER_LABELS[key]}</legend>
+                <legend className="mb-2 text-sm font-medium text-slate-700">
+                  {FILTER_LABELS[key]}
+                  {SINGLE_VALUE[key] && <span className="ml-1.5 font-normal text-slate-400">· choose one</span>}
+                </legend>
                 <div className="flex flex-wrap gap-2">
-                  {sortForDisplay(key, facets[key]).map((value) => {
+                  {optionsFor(key, facets).map(({ value, label }) => {
                     const checked = draft[key].includes(value);
                     return (
                       <label
@@ -84,7 +107,7 @@ export function FilterDialog({ query, facets }: { query: RuleQuery; facets: Face
                           checked={checked}
                           onChange={() => toggle(key, value)}
                         />
-                        {key === "country" ? `${countryName(value)} (${value})` : value}
+                        {label}
                       </label>
                     );
                   })}
@@ -96,7 +119,7 @@ export function FilterDialog({ query, facets }: { query: RuleQuery; facets: Face
           <div className="flex gap-3 border-t border-slate-100 px-5 py-4">
             <button
               type="button"
-              onClick={() => apply({ affiliate: [], country: [], advertiser: [], tier: [] })}
+              onClick={() => apply({ affiliate: [], advertiser: [], country: [], type: [] })}
               className="h-11 flex-1 rounded-xl border border-slate-200 text-sm font-semibold text-slate-700 hover:bg-slate-50"
             >
               Clear all
@@ -115,12 +138,6 @@ export function FilterDialog({ query, facets }: { query: RuleQuery; facets: Face
   );
 }
 
-function sortForDisplay(key: FilterKey, values: string[]): string[] {
-  return key === "country"
-    ? [...values].sort((a, b) => countryName(a).localeCompare(countryName(b)))
-    : values;
-}
-
 function pickFilters(query: RuleQuery): Facets {
-  return { affiliate: query.affiliate, country: query.country, advertiser: query.advertiser, tier: query.tier };
+  return { affiliate: query.affiliate, advertiser: query.advertiser, country: query.country, type: query.type };
 }

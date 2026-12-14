@@ -1,83 +1,66 @@
-import { MINUTES_PER_DAY, WEEKDAY_SHORT, formatHour, zonedNow } from "./time";
-import type { RuleView, Weekday } from "./types";
+import { MINUTES_PER_DAY, formatClock, zonedMinutes } from "./time";
+import type { RuleView } from "./types";
 
 export type RuleStatus =
   | { kind: "off" }
-  | { kind: "paused" }
-  | { kind: "outside"; opensLabel: string | null; opensInMinutes: number | null }
-  | {
-      kind: "capped";
-      scope: "daily" | "hourly";
-      count: number;
-      cap: number;
-      resetsAt: string;
-    }
-  | { kind: "eligible"; minutesLeft: number };
+  | { kind: "paused"; who: "advertiser" | "affiliate" }
+  | { kind: "outside"; opensAt: string; opensInMinutes: number }
+  | { kind: "capped"; scope: "daily" | "hourly"; count: number; cap: number; resetsAt: string }
+  /** minutesLeft is null when the rule has no closing time. */
+  | { kind: "eligible"; minutesLeft: number | null };
 
-type StatusInput = Pick<
-  RuleView,
-  "enabled" | "advertiserPaused" | "schedule" | "dailyCap" | "hourlyCap" | "todayCount" | "hourCount"
->;
+type StatusInput = Pick<RuleView, "enabled" | "advertiser" | "affiliate" | "schedule" | "dailyCap" | "hourlyCap" | "usage">;
 
 /**
  * Single status shown on a rule card. First match wins:
- * off → paused → outside hours → capped (daily, then hourly) → eligible.
- * All times are evaluated in the rule's own timezone.
+ * off → paused (advertiser, then affiliate inactive) → outside hours →
+ * capped (daily, then hourly) → eligible. Times use the rule's timezone.
  */
 export function getRuleStatus(rule: StatusInput, now: number): RuleStatus {
   if (!rule.enabled) return { kind: "off" };
-  if (rule.advertiserPaused) return { kind: "paused" };
+  if (!rule.advertiser.active) return { kind: "paused", who: "advertiser" };
+  if (!rule.affiliate.active) return { kind: "paused", who: "affiliate" };
 
-  const { days, startHour, endHour, timezone } = rule.schedule;
-  const local = zonedNow(now, timezone);
-  const start = startHour * 60;
-  const end = endHour * 60;
-  const scheduledToday = days.includes(local.weekday);
+  const local = zonedMinutes(now, rule.schedule.timezone);
+  let minutesLeft: number | null = null;
 
-  if (!(scheduledToday && local.minutes >= start && local.minutes < end)) {
-    return { kind: "outside", ...nextOpening(days, startHour, local.weekday, local.minutes) };
+  if (rule.schedule.kind === "window") {
+    const window = evaluateWindow(rule.schedule.startMinutes, rule.schedule.endMinutes, local);
+    if (!window.inside) {
+      return { kind: "outside", opensAt: formatClock(rule.schedule.startMinutes), opensInMinutes: window.opensIn };
+    }
+    minutesLeft = window.minutesLeft;
   }
 
-  if (rule.todayCount >= rule.dailyCap) {
-    return {
-      kind: "capped",
-      scope: "daily",
-      count: rule.todayCount,
-      cap: rule.dailyCap,
-      resetsAt: formatHour(0),
-    };
+  if (rule.usage.daily >= rule.dailyCap) {
+    return { kind: "capped", scope: "daily", count: rule.usage.daily, cap: rule.dailyCap, resetsAt: "00:00" };
   }
-  if (rule.hourlyCap !== null && rule.hourCount >= rule.hourlyCap) {
+  if (rule.hourlyCap !== null && rule.usage.hourly >= rule.hourlyCap) {
     return {
       kind: "capped",
       scope: "hourly",
-      count: rule.hourCount,
+      count: rule.usage.hourly,
       cap: rule.hourlyCap,
-      resetsAt: formatHour(Math.floor(local.minutes / 60) + 1),
+      resetsAt: formatClock((Math.floor(local / 60) + 1) * 60),
     };
   }
-  return { kind: "eligible", minutesLeft: end - local.minutes };
+  return { kind: "eligible", minutesLeft };
 }
 
-function nextOpening(
-  days: Weekday[],
-  startHour: number,
-  weekday: Weekday,
-  minutes: number,
-): { opensLabel: string | null; opensInMinutes: number | null } {
-  const start = startHour * 60;
-  if (days.includes(weekday) && minutes < start) {
-    return { opensLabel: formatHour(startHour), opensInMinutes: start - minutes };
+/** Daily window [start, end); end <= start means it runs past midnight. */
+export function evaluateWindow(
+  start: number,
+  end: number,
+  now: number,
+): { inside: true; minutesLeft: number } | { inside: false; opensIn: number } {
+  if (start === end) return { inside: true, minutesLeft: MINUTES_PER_DAY }; // full day
+  const overnight = end < start;
+  const inside = overnight ? now >= start || now < end : now >= start && now < end;
+  if (inside) {
+    const minutesLeft = overnight && now >= start ? MINUTES_PER_DAY - now + end : end - now;
+    return { inside: true, minutesLeft };
   }
-  for (let offset = 1; offset <= 7; offset++) {
-    const day = ((weekday + offset) % 7) as Weekday;
-    if (days.includes(day)) {
-      const inMinutes = MINUTES_PER_DAY - minutes + (offset - 1) * MINUTES_PER_DAY + start;
-      const label = offset === 1 ? formatHour(startHour) : `${WEEKDAY_SHORT[day]} ${formatHour(startHour)}`;
-      return { opensLabel: label, opensInMinutes: inMinutes };
-    }
-  }
-  return { opensLabel: null, opensInMinutes: null }; // no scheduled days
+  return { inside: false, opensIn: start > now ? start - now : MINUTES_PER_DAY - now + start };
 }
 
 export type ProgressTone = "normal" | "warning" | "capped";

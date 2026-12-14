@@ -1,13 +1,22 @@
 import Link from "next/link";
 import { XIcon } from "@/components/ui/icons";
 import type { RuleFacets, RuleListResult } from "@/lib/rules/repository";
-import { FILTER_KEYS, FILTER_LABELS, PAGE_SIZE, hrefFor, type RuleQuery, type RuleTab } from "@/lib/rules/query";
+import { FILTER_KEYS, FILTER_LABELS, PAGE_SIZE, hrefFor, type FilterKey, type RuleQuery, type RuleTab } from "@/lib/rules/query";
 import { FilterDialog } from "./filter-dialog";
 import { NowProvider } from "./now-provider";
 import { RuleCard } from "./rule-card";
 import { SearchBox } from "./search-box";
 
 const TAB_LABELS: Record<RuleTab, string> = { all: "All", active: "Active", inactive: "Inactive" };
+
+/** Human-readable value(s) for a filter chip (ids -> names). */
+function chipValue(key: FilterKey, values: string[], facets: RuleFacets): string {
+  if (key === "affiliate" || key === "advertiser") {
+    return values.map((id) => facets[key].find((p) => p.id === id)?.name ?? "Unknown").join(", ");
+  }
+  if (key === "type") return values.map((t) => (t === "primary" ? "Primary" : "Fallback")).join(", ");
+  return values.join(", ");
+}
 
 export function RuleList({
   query,
@@ -63,7 +72,7 @@ export function RuleList({
                     aria-label={`Remove ${FILTER_LABELS[key].toLowerCase()} filter`}
                     className="inline-flex items-center gap-1 rounded-full border border-indigo-200 bg-indigo-50 px-2.5 py-1 text-xs font-medium text-indigo-700 transition hover:bg-indigo-100"
                   >
-                    {FILTER_LABELS[key]}: {query[key].join(", ")}
+                    {FILTER_LABELS[key]}: {chipValue(key, query[key], facets)}
                     <XIcon className="size-3" />
                   </Link>
                 </li>
@@ -84,7 +93,7 @@ export function RuleList({
           </div>
         ) : (
           <NowProvider initialNow={now}>
-            <div className="grid gap-3 md:grid-cols-2 lg:grid-cols-3 lg:gap-4">
+            <div className="grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-3 lg:gap-4">
               {result.items.map((rule) => (
                 <RuleCard key={rule.id} rule={rule} />
               ))}

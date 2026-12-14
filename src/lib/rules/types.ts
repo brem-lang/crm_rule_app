@@ -1,34 +1,33 @@
-export type Tier = "T1" | "T2" | "T3";
+export type PriorityType = "primary" | "fallback";
 
-/** 0 = Sunday … 6 = Saturday (same as Date#getDay). */
-export type Weekday = 0 | 1 | 2 | 3 | 4 | 5 | 6;
+/**
+ * When a rule may receive leads, in its own timezone.
+ * - always: no start/end time set
+ * - window: daily window in minutes since midnight; end <= start crosses midnight
+ * - custom: a CRM weekly schedule (format not interpreted yet)
+ */
+export type Schedule =
+  | { kind: "always"; timezone: string }
+  | { kind: "window"; startMinutes: number; endMinutes: number; timezone: string }
+  | { kind: "custom"; timezone: string };
 
-export type Schedule = {
-  days: Weekday[];
-  /** Window start hour, 0–23, in the rule's timezone. */
-  startHour: number;
-  /** Window end hour, 1–24 (exclusive), must be > startHour. */
-  endHour: number;
-  /** IANA timezone, e.g. "Europe/Berlin". */
-  timezone: string;
-};
+export type Party = { id: string; name: string; active: boolean };
 
-/** A distribution rule as the UI sees it (advertiser state already joined). */
+/** A distribution rule as the UI uses it (mapped from the CRM API). */
 export type RuleView = {
-  id: number;
-  tier: Tier;
-  affiliate: string;
-  advertiserId: string;
-  advertiser: string;
-  advertiserPaused: boolean;
-  offer?: string;
+  id: string;
+  priorityType: PriorityType;
+  affiliate: Party;
+  advertiser: Party;
+  offer: string | null;
   country: string; // ISO 3166-1 alpha-2
   enabled: boolean;
   priority: number;
   weight: number;
   dailyCap: number;
   hourlyCap: number | null;
-  todayCount: number;
-  hourCount: number;
+  usage: { daily: number; hourly: number; failedDaily: number };
   schedule: Schedule;
+  /** Opaque version string; sent back on updates to detect concurrent edits. */
+  updatedAt: string;
 };

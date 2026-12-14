@@ -7,7 +7,7 @@ import { PlusIcon } from "@/components/ui/icons";
 import { APP_NAME } from "@/config/site";
 import { requireUser } from "@/lib/auth/session";
 import { parseRuleQuery } from "@/lib/rules/query";
-import { getRuleFacets, listRules } from "@/lib/rules/repository";
+import { RulesApiError, getRuleFacets, listRules, type RuleFacets } from "@/lib/rules/repository";
 
 export const metadata: Metadata = {
   title: `Distribution Rules · ${APP_NAME}`,
@@ -51,11 +51,41 @@ async function Account() {
   return <AccountMenu username={user.username} />;
 }
 
+const NO_FACETS: RuleFacets = { affiliate: [], advertiser: [], country: [] };
+
 async function Rules({ searchParams }: { searchParams: SearchParams }) {
   await requireUser();
   const query = parseRuleQuery(await searchParams);
-  const [result, facets] = await Promise.all([listRules(query), getRuleFacets()]);
+
+  const [resultOutcome, facetsOutcome] = await Promise.allSettled([listRules(query), getRuleFacets()]);
+  if (facetsOutcome.status === "rejected") logApiError("filter options", facetsOutcome.reason);
+  if (resultOutcome.status === "rejected") {
+    logApiError("rules", resultOutcome.reason);
+    return <RulesError />;
+  }
+  const result = resultOutcome.value;
+  const facets = facetsOutcome.status === "fulfilled" ? facetsOutcome.value : NO_FACETS;
   return <RuleList query={query} result={result} facets={facets} now={result.asOf} />;
+}
+
+function logApiError(what: string, err: unknown) {
+  // RulesApiError messages never contain the API key or full URL.
+  const detail = err instanceof RulesApiError ? err.message : "unexpected error";
+  console.error(`[rules] failed to load ${what}: ${detail}`);
+}
+
+function RulesError() {
+  return (
+    <div className="mx-auto w-full max-w-6xl px-4 py-6 sm:px-6">
+      <div role="alert" className="rounded-2xl border border-red-200 bg-white px-6 py-12 text-center">
+        <p className="font-medium text-slate-900">Couldn&apos;t load rules from the CRM</p>
+        <p className="mt-1 text-sm text-slate-500">The rules service didn&apos;t respond. Please try again in a moment.</p>
+        <Link href="/" className="mt-4 inline-block text-sm font-semibold text-indigo-600 hover:text-indigo-500">
+          Try again
+        </Link>
+      </div>
+    </div>
+  );
 }
 
 function RulesSkeleton() {

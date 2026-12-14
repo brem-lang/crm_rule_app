@@ -13,15 +13,17 @@ npm run dev          # http://localhost:3000
 
 ## Distribution Rules (homepage)
 
-`/` lists distribution rules with search, filters, status tabs, paging, on/off toggles and
-"Resume" for paused advertisers. Search and filters live in the URL, so views can be shared.
+`/` lists distribution rules from the CRM's `distribution-rules-api` (**read-only** for now):
+search, filters (affiliate, advertiser, countries, type), All/Active/Inactive tabs and Load more.
+Search and filters live in the URL, so views can be shared.
 
-- **Data:** `src/lib/rules/repository.ts` is the only place that reads/writes rules. It currently
-  serves **sample data held in memory**: changes are lost on restart and are not shared between
-  Vercel instances. Replace its functions with database or CRM API calls; the UI does not change.
+- **Data:** `src/lib/rules/repository.ts` (list, lookups) on top of `src/lib/rules/api.ts`
+  (HTTP client + response validation). Configure `RULES_API_URL` and `RULES_API_KEY` in `.env`.
+  The key is only used server-side; the browser never talks to the CRM.
 - **Status logic:** `src/lib/rules/status.ts`, evaluated in each rule's own timezone. Precedence:
-  Rule off → Paused → Outside hours → Capped → Eligible.
-- **Tests:** `npm test` (Vitest unit tests for status, time, query parsing and the repository).
+  Rule off → Paused (advertiser/affiliate inactive) → Outside hours → Capped → Eligible.
+  `weekly_schedule` rules show "Custom schedule" until that format is supported.
+- **Tests:** `npm test` (Vitest; the API is mocked, so tests never call the CRM).
 
 ## Authentication
 

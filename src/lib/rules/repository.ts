@@ -1,134 +1,92 @@
 import "server-only";
-import { ADVERTISERS, seedRules, type StoredAdvertiser, type StoredRule } from "./mock-data";
-import { countryName } from "./countries";
+import { RulesApiError, apiGet, toLookups, toRuleList } from "./api";
 import type { RuleQuery } from "./query";
-import type { RuleView } from "./types";
+import type { Party, RuleView } from "./types";
 
-// Data-access layer for distribution rules. Today this is an in-memory sample
-// store: changes last only until the server restarts, and on Vercel each
-// serverless instance has its own copy. Swap these functions for database or
-// CRM API calls later; callers and UI stay the same.
+// Data-access layer for distribution rules: reads from the CRM API.
+// Read-only for now; create/update/delete will be added here later.
 
-type Store = { rules: StoredRule[]; advertisers: Map<string, StoredAdvertiser> };
-
-const globalStore = globalThis as unknown as { __rulesStore?: Store };
-function store(): Store {
-  globalStore.__rulesStore ??= {
-    rules: seedRules(),
-    advertisers: new Map(ADVERTISERS.map((a) => [a.id, { ...a }])),
-  };
-  return globalStore.__rulesStore;
-}
-
-function toView(rule: StoredRule, advertisers: Store["advertisers"]): RuleView {
-  const adv = advertisers.get(rule.advertiserId);
-  return {
-    id: rule.id,
-    tier: rule.tier,
-    affiliate: rule.affiliate,
-    advertiserId: rule.advertiserId,
-    advertiser: adv?.name ?? "Unknown advertiser",
-    advertiserPaused: adv?.paused ?? false,
-    offer: rule.offer,
-    country: rule.country,
-    enabled: rule.enabled,
-    priority: rule.priority,
-    weight: rule.weight,
-    dailyCap: rule.dailyCap,
-    hourlyCap: rule.hourlyCap,
-    todayCount: rule.todayCount,
-    hourCount: rule.hourCount,
-    schedule: {
-      days: [...rule.days],
-      startHour: rule.startHour,
-      endHour: rule.endHour,
-      timezone: rule.timezone,
-    },
-  };
-}
-
-export type RuleFacets = {
-  affiliate: string[];
-  country: string[];
-  advertiser: string[];
-  tier: string[];
-};
-
-export async function getRuleFacets(): Promise<RuleFacets> {
-  const s = store();
-  const views = s.rules.map((r) => toView(r, s.advertisers));
-  const uniq = (xs: string[]) => [...new Set(xs)].sort((a, b) => a.localeCompare(b));
-  return {
-    affiliate: uniq(views.map((r) => r.affiliate)),
-    country: uniq(views.map((r) => r.country)),
-    advertiser: uniq(views.map((r) => r.advertiser)),
-    tier: uniq(views.map((r) => r.tier)),
-  };
-}
-
-function matchesSearch(rule: RuleView, q: string): boolean {
-  if (!q) return true;
-  const needle = q.toLowerCase().replace(/^#/, "");
-  return [
-    String(rule.id),
-    rule.affiliate,
-    rule.advertiser,
-    rule.offer ?? "",
-    rule.country,
-    countryName(rule.country),
-  ].some((field) => field.toLowerCase().includes(needle));
-}
+const API_MAX_PAGE = 100;
+const LOOKUP_TTL_MS = 5 * 60 * 1000;
 
 export type RuleListResult = {
   items: RuleView[];
   total: number;
   counts: { all: number; active: number; inactive: number };
-  /** When the counts were read (ms since epoch); statuses are computed from it. */
+  /** When the data was read (ms since epoch); statuses are computed from it. */
   asOf: number;
 };
 
+export type RuleFacets = {
+  affiliate: Party[];
+  advertiser: Party[];
+  country: string[];
+};
+
+function listParams(query: RuleQuery, limit: number, cursor: string | null): URLSearchParams {
+  const p = new URLSearchParams();
+  p.set("status", query.tab);
+  p.set("limit", String(limit));
+  if (query.q) p.set("q", query.q);
+  if (query.affiliate[0]) p.set("affiliate_id", query.affiliate[0]);
+  if (query.advertiser[0]) p.set("advertiser_id", query.advertiser[0]);
+  if (query.country.length) p.set("country", query.country.join(","));
+  if (query.type[0]) p.set("priority_type", query.type[0]);
+  if (cursor) p.set("cursor", cursor);
+  return p;
+}
+
+/** Fetch up to query.limit rules, following the API's cursor pages. */
 export async function listRules(query: RuleQuery): Promise<RuleListResult> {
-  const s = store();
-  const filtered = s.rules
-    .map((r) => toView(r, s.advertisers))
-    .filter(
-      (r) =>
-        matchesSearch(r, query.q) &&
-        (query.affiliate.length === 0 || query.affiliate.includes(r.affiliate)) &&
-        (query.country.length === 0 || query.country.includes(r.country)) &&
-        (query.advertiser.length === 0 || query.advertiser.includes(r.advertiser)) &&
-        (query.tier.length === 0 || query.tier.includes(r.tier)),
-    );
+  const items: RuleView[] = [];
+  let cursor: string | null = null;
+  let counts = { all: 0, active: 0, inactive: 0 };
+  let dropped = 0;
 
-  const counts = {
-    all: filtered.length,
-    active: filtered.filter((r) => r.enabled).length,
-    inactive: filtered.filter((r) => !r.enabled).length,
-  };
+  do {
+    const pageSize = Math.min(API_MAX_PAGE, query.limit - items.length);
+    const page = toRuleList(await apiGet("", listParams(query, pageSize, cursor)));
+    items.push(...page.rules);
+    dropped += page.dropped;
+    counts = page.counts;
+    cursor = page.nextCursor;
+  } while (cursor && items.length < query.limit);
 
-  const inTab = filtered
-    .filter((r) => (query.tab === "all" ? true : query.tab === "active" ? r.enabled : !r.enabled))
-    .sort(
-      (a, b) =>
-        Number(b.enabled) - Number(a.enabled) ||
-        a.priority - b.priority ||
-        b.weight - a.weight ||
-        b.id - a.id,
-    );
-
-  return { items: inTab.slice(0, query.limit), total: inTab.length, counts, asOf: Date.now() };
+  if (dropped) console.warn(`[rules] skipped ${dropped} malformed rule(s) from the API`);
+  return { items: items.slice(0, query.limit), total: counts[query.tab], counts, asOf: Date.now() };
 }
 
-export async function setRuleEnabled(id: number, enabled: boolean): Promise<boolean> {
-  const rule = store().rules.find((r) => r.id === id);
-  if (!rule) return false;
-  rule.enabled = enabled;
-  return true;
+// Small per-instance caches for filter options; they change rarely.
+let lookupCache: { at: number; value: Pick<RuleFacets, "affiliate" | "advertiser"> } | null = null;
+let countryCache: { at: number; value: string[] } | null = null;
+
+async function getLookups() {
+  if (lookupCache && Date.now() - lookupCache.at < LOOKUP_TTL_MS) return lookupCache.value;
+  const { affiliates, advertisers } = toLookups(await apiGet("/lookups"));
+  lookupCache = { at: Date.now(), value: { affiliate: affiliates, advertiser: advertisers } };
+  return lookupCache.value;
 }
 
-export async function resumeAdvertiser(advertiserId: string): Promise<boolean> {
-  const adv = store().advertisers.get(advertiserId);
-  if (!adv) return false;
-  adv.paused = false;
-  return true;
+/** Countries that rules actually use (the API has no country list). */
+async function getCountries(): Promise<string[]> {
+  if (countryCache && Date.now() - countryCache.at < LOOKUP_TTL_MS) return countryCache.value;
+  const codes = new Set<string>();
+  let cursor: string | null = null;
+  let pages = 0;
+  do {
+    const p = new URLSearchParams({ status: "all", limit: String(API_MAX_PAGE) });
+    if (cursor) p.set("cursor", cursor);
+    const page = toRuleList(await apiGet("", p));
+    page.rules.forEach((r) => codes.add(r.country));
+    cursor = page.nextCursor;
+  } while (cursor && ++pages < 10);
+  countryCache = { at: Date.now(), value: [...codes].sort() };
+  return countryCache.value;
 }
+
+export async function getRuleFacets(): Promise<RuleFacets> {
+  const [lookups, country] = await Promise.all([getLookups(), getCountries()]);
+  return { ...lookups, country };
+}
+
+export { RulesApiError };
