@@ -1,4 +1,5 @@
 import "server-only";
+import { unstable_rethrow } from "next/navigation";
 import { parseClock } from "./time";
 import type { Party, PriorityType, RuleView, Schedule } from "./types";
 
@@ -30,8 +31,12 @@ function config(): { baseUrl: string; apiKey: string } {
   return { baseUrl: url.toString().replace(/\/+$/, ""), apiKey };
 }
 
-/** GET a path under the API base. Only fixed paths are used; params are encoded. */
-export async function apiGet(path: "" | "/lookups", params?: URLSearchParams): Promise<Record<string, unknown>> {
+// Only these paths may be requested: the list, lookups, or one rule by UUID.
+const ALLOWED_PATH = /^(?:|\/lookups|\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i;
+
+/** GET a path under the API base; params are URL-encoded. */
+export async function apiGet(path: string, params?: URLSearchParams): Promise<Record<string, unknown>> {
+  if (!ALLOWED_PATH.test(path)) throw new RulesApiError("Refusing to request an unexpected API path.", null);
   const { baseUrl, apiKey } = config();
   const url = `${baseUrl}${path}${params && params.size ? `?${params}` : ""}`;
 
@@ -45,8 +50,13 @@ export async function apiGet(path: "" | "/lookups", params?: URLSearchParams): P
       signal: AbortSignal.timeout(TIMEOUT_MS),
     });
   } catch (err) {
+    // Let Next.js handle its own control-flow errors (e.g. fetches cancelled
+    // when a background prerender finishes); only real failures go below.
+    unstable_rethrow(err);
     const reason = err instanceof Error && err.name === "TimeoutError" ? "timed out" : "network error";
-    throw new RulesApiError(`Rules API ${reason} (GET ${path || "/"}).`, null);
+    // Low-level code only (e.g. ECONNRESET, AbortError); never the URL or key.
+    const cause = err instanceof Error ? ((err.cause as { code?: string } | undefined)?.code ?? err.name) : "unknown";
+    throw new RulesApiError(`Rules API ${reason} (GET ${describe(path)}, ${cause}).`, null);
   }
 
   let body: unknown;
@@ -57,9 +67,14 @@ export async function apiGet(path: "" | "/lookups", params?: URLSearchParams): P
   }
   if (!res.ok || !isObject(body) || body.success !== true) {
     // Never include the key or full URL in errors/logs.
-    throw new RulesApiError(`Rules API request failed (GET ${path || "/"}, HTTP ${res.status}).`, res.status);
+    throw new RulesApiError(`Rules API request failed (GET ${describe(path)}, HTTP ${res.status}).`, res.status);
   }
   return body;
+}
+
+/** Path for logs, without the rule id. */
+function describe(path: string): string {
+  return path === "" ? "/" : path === "/lookups" ? path : "/:id";
 }
 
 // ---- Response mapping (the API is trusted for auth, not for shape) ----
@@ -122,6 +137,7 @@ export function toRuleView(raw: unknown): RuleView | null {
       failedDaily: int(usage.failed_daily) ?? 0,
     },
     schedule: toSchedule(raw),
+    createdAt: str(raw.created_at) ?? "",
     updatedAt: str(raw.updated_at) ?? "",
   };
 }

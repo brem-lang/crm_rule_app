@@ -1,6 +1,6 @@
 import "server-only";
-import { RulesApiError, apiGet, toLookups, toRuleList } from "./api";
-import type { RuleQuery } from "./query";
+import { RulesApiError, apiGet, toLookups, toRuleList, toRuleView } from "./api";
+import { isUuid, type RuleQuery } from "./query";
 import type { Party, RuleView } from "./types";
 
 // Data-access layer for distribution rules: reads from the CRM API.
@@ -87,6 +87,20 @@ async function getCountries(): Promise<string[]> {
 export async function getRuleFacets(): Promise<RuleFacets> {
   const [lookups, country] = await Promise.all([getLookups(), getCountries()]);
   return { ...lookups, country };
+}
+
+/** One rule by id (with read time), or null if the id is invalid or the API says 404. */
+export async function getRule(id: string): Promise<{ rule: RuleView; asOf: number } | null> {
+  if (!isUuid(id)) return null;
+  try {
+    const body = await apiGet(`/${id.toLowerCase()}`);
+    const rule = toRuleView(body.data);
+    if (!rule) throw new RulesApiError("Rules API returned a malformed rule.", 200);
+    return { rule, asOf: Date.now() };
+  } catch (err) {
+    if (err instanceof RulesApiError && err.status === 404) return null;
+    throw err;
+  }
 }
 
 export { RulesApiError };

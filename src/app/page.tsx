@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { unstable_rethrow } from "next/navigation";
 import { Suspense } from "react";
 import { AccountMenu } from "@/components/account-menu";
 import { RuleList } from "@/components/rules/rule-list";
@@ -58,6 +59,10 @@ async function Rules({ searchParams }: { searchParams: SearchParams }) {
   const query = parseRuleQuery(await searchParams);
 
   const [resultOutcome, facetsOutcome] = await Promise.allSettled([listRules(query), getRuleFacets()]);
+  // Hand Next.js its internal errors (redirects, cancelled prerenders) back.
+  for (const outcome of [resultOutcome, facetsOutcome]) {
+    if (outcome.status === "rejected") unstable_rethrow(outcome.reason);
+  }
   if (facetsOutcome.status === "rejected") logApiError("filter options", facetsOutcome.reason);
   if (resultOutcome.status === "rejected") {
     logApiError("rules", resultOutcome.reason);

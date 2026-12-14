@@ -3,6 +3,7 @@ import { XIcon } from "@/components/ui/icons";
 import type { RuleFacets, RuleListResult } from "@/lib/rules/repository";
 import { FILTER_KEYS, FILTER_LABELS, PAGE_SIZE, hrefFor, type FilterKey, type RuleQuery, type RuleTab } from "@/lib/rules/query";
 import { FilterDialog } from "./filter-dialog";
+import { RememberListUrl } from "./list-url";
 import { NowProvider } from "./now-provider";
 import { RuleCard } from "./rule-card";
 import { SearchBox } from "./search-box";
@@ -34,6 +35,7 @@ export function RuleList({
 
   return (
     <>
+      <RememberListUrl url={hrefFor(query, { limit: query.limit })} />
       <div className="border-b border-slate-200 bg-white">
         <div className="mx-auto max-w-6xl space-y-3 px-4 pb-4 sm:px-6">
           <div className="flex flex-col gap-3 md:flex-row md:items-center">

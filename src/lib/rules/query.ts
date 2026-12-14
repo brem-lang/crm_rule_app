@@ -36,6 +36,10 @@ export type RuleQuery = {
 type RawParams = Record<string, string | string[] | undefined>;
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export function isUuid(value: string): boolean {
+  return UUID.test(value);
+}
 const COUNTRY = /^[A-Z]{2}$/;
 
 function list(value: string | string[] | undefined): string[] {

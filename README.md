@@ -20,6 +20,8 @@ Search and filters live in the URL, so views can be shared.
 - **Data:** `src/lib/rules/repository.ts` (list, lookups) on top of `src/lib/rules/api.ts`
   (HTTP client + response validation). Configure `RULES_API_URL` and `RULES_API_KEY` in `.env`.
   The key is only used server-side; the browser never talks to the CRM.
+- **Rule view:** tapping a card opens `/rules/[id]` (`GET /:id`): status, today's usage, routing,
+  schedule, affiliate/advertiser state and record details. "Back" returns to the same filtered list.
 - **Status logic:** `src/lib/rules/status.ts`, evaluated in each rule's own timezone. Precedence:
   Rule off → Paused (advertiser/affiliate inactive) → Outside hours → Capped → Eligible.
   `weekly_schedule` rules show "Custom schedule" until that format is supported.

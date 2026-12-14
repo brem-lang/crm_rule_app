@@ -1,56 +1,46 @@
 "use client";
 
+import Link from "next/link";
 import { countryName } from "@/lib/rules/countries";
-import { getRuleStatus, progressTone, type ProgressTone, type RuleStatus } from "@/lib/rules/status";
-import { formatDuration, formatWindow } from "@/lib/rules/time";
+import { getRuleStatus, progressTone } from "@/lib/rules/status";
 import type { RuleView } from "@/lib/rules/types";
 import { useNow } from "./now-provider";
+import {
+  BAR,
+  MESSAGE_STYLE,
+  STATUS_CHIP,
+  chip,
+  neutralChip as neutral,
+  scheduleLabel,
+  shortId,
+  statusMessage,
+  typeLabel,
+} from "./rule-display";
 import { StateSwitch } from "./toggle";
-
-const STATUS_CHIP: Record<RuleStatus["kind"], { label: string; className: string }> = {
-  eligible: { label: "Eligible", className: "border-emerald-200 bg-emerald-50 text-emerald-700" },
-  capped: { label: "Capped", className: "border-orange-300 bg-orange-50 text-orange-700" },
-  paused: { label: "Paused", className: "border-amber-300 bg-amber-50 text-amber-700" },
-  outside: { label: "Outside hours", className: "border-sky-200 bg-sky-50 text-sky-700" },
-  off: { label: "Rule off", className: "border-slate-200 bg-white text-slate-600" },
-};
-
-const BAR: Record<ProgressTone, string> = {
-  normal: "bg-indigo-500",
-  warning: "bg-amber-500",
-  capped: "bg-orange-600",
-};
-
-const chip = "inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-medium";
-const neutral = `${chip} border-slate-200 bg-white text-slate-700`;
-
-function scheduleLabel(rule: RuleView, status: RuleStatus): string {
-  const s = rule.schedule;
-  if (status.kind === "outside") return `Opens ${status.opensAt} · in ${formatDuration(status.opensInMinutes)}`;
-  const base = s.kind === "window" ? formatWindow(s.startMinutes, s.endMinutes) : s.kind === "custom" ? "Custom schedule" : "All day";
-  if (status.kind === "eligible" && status.minutesLeft !== null) return `${base} · ${formatDuration(status.minutesLeft)} left`;
-  return base;
-}
 
 export function RuleCard({ rule }: { rule: RuleView }) {
   const now = useNow();
   const status = getRuleStatus(rule, now);
   const isOff = status.kind === "off";
   const showProgress = status.kind === "eligible" || status.kind === "capped";
+  const message = statusMessage(status);
+  const title = `${rule.affiliate.name} → ${rule.advertiser.name}`;
 
   return (
     <article
-      className={`flex flex-col rounded-2xl border border-slate-200 p-4 shadow-sm shadow-slate-900/[0.03] ${
+      className={`relative flex flex-col rounded-2xl border border-slate-200 p-4 shadow-sm shadow-slate-900/[0.03] transition hover:border-slate-300 hover:shadow-md has-[a:focus-visible]:outline-2 has-[a:focus-visible]:outline-offset-2 has-[a:focus-visible]:outline-indigo-600 ${
         isOff ? "bg-white/60" : "bg-white"
       }`}
     >
+      {/* Whole card opens the rule; the card has no other interactive elements. */}
+      <Link href={`/rules/${rule.id}`} className="absolute inset-0 z-10 rounded-2xl outline-none" aria-label={`View rule ${title}`} />
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
           <p className="font-mono text-xs text-slate-500" title={`Rule ID ${rule.id}`}>
-            #{rule.id.replace(/-/g, "").slice(0, 6)} · {rule.priorityType === "primary" ? "Primary" : "Fallback"}
+            #{shortId(rule.id)} · {typeLabel(rule)}
           </p>
           <h2
-            title={`${rule.affiliate.name} → ${rule.advertiser.name}`}
+            title={title}
             className={`mt-0.5 truncate text-[15px] font-semibold ${isOff ? "text-slate-500" : "text-slate-900"}`}>
             {rule.affiliate.name} <span aria-label="to">→</span> {rule.advertiser.name}
           </h2>
@@ -71,20 +61,7 @@ export function RuleCard({ rule }: { rule: RuleView }) {
         )}
       </div>
 
-      {status.kind === "capped" && (
-        <p className="mt-3 rounded-lg bg-orange-50 px-3 py-2 text-xs text-orange-800">
-          {status.scope === "daily" ? "Daily rule cap reached" : "Hourly cap reached"} ({status.count} / {status.cap}).
-          Resets at {status.resetsAt}.
-        </p>
-      )}
-
-      {status.kind === "paused" && (
-        <p className="mt-3 rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-900">
-          {status.who === "advertiser"
-            ? "Advertiser is paused in Distribution Settings."
-            : "Affiliate is inactive in the CRM."}
-        </p>
-      )}
+      {message && <p className={`mt-3 rounded-lg px-3 py-2 text-xs ${MESSAGE_STYLE[message.tone]}`}>{message.text}</p>}
 
       {showProgress && (
         <div className="mt-3">

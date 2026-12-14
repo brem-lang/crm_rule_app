@@ -28,6 +28,7 @@ export type RuleView = {
   hourlyCap: number | null;
   usage: { daily: number; hourly: number; failedDaily: number };
   schedule: Schedule;
-  /** Opaque version string; sent back on updates to detect concurrent edits. */
+  /** ISO timestamps from the API ("" if missing). updatedAt is also the rule's version. */
+  createdAt: string;
   updatedAt: string;
 };

@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { RulesApiError, toLookups, toRuleView } from "./api";
 import { parseRuleQuery } from "./query";
-import { listRules } from "./repository";
+import { getRule, listRules } from "./repository";
 
 // Example rule shaped like the API docs (not real data).
 const apiRule = (over: Record<string, unknown> = {}) => ({
@@ -43,6 +43,7 @@ describe("toRuleView", () => {
       hourlyCap: 12,
       usage: { daily: 86, hourly: 9, failedDaily: 2 },
       schedule: { kind: "always", timezone: "Europe/Berlin" },
+      createdAt: "",
       updatedAt: "2026-12-14T11:00:00.000000+00:00",
     });
   });
@@ -132,5 +133,25 @@ describe("listRules (mocked API)", () => {
     vi.stubEnv("RULES_API_URL", "http://crm.example.com/x");
     await expect(listRules(parseRuleQuery({}))).rejects.toThrow(/https/);
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("gets one rule by id, and returns null for 404 or a bad id", async () => {
+    const id = "6f1c2a9e-0000-4000-8000-000000000001";
+    fetchMock.mockResolvedValueOnce(new Response(JSON.stringify({ success: true, data: apiRule({ id }) }), { status: 200 }));
+    expect((await getRule(id))?.rule.id).toBe(id);
+    expect(new URL(fetchMock.mock.calls[0][0]).pathname).toBe(`/functions/v1/distribution-rules-api/${id}`);
+
+    fetchMock.mockResolvedValueOnce(new Response(JSON.stringify({ success: false, message: "Not found" }), { status: 404 }));
+    expect(await getRule(id)).toBeNull();
+
+    fetchMock.mockClear();
+    expect(await getRule("../lookups")).toBeNull();
+    expect(await getRule("1;DROP")).toBeNull();
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("surfaces non-404 failures for one rule", async () => {
+    fetchMock.mockResolvedValueOnce(new Response(JSON.stringify({ success: false }), { status: 500 }));
+    await expect(getRule("6f1c2a9e-0000-4000-8000-000000000001")).rejects.toBeInstanceOf(RulesApiError);
   });
 });
