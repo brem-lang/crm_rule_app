@@ -14,17 +14,18 @@ npm run dev          # http://localhost:3000
 ## Distribution Rules (homepage)
 
 `/` lists distribution rules from the CRM's `distribution-rules-api` (**read-only** for now):
-search, filters (affiliate, advertiser, countries, type), All/Active/Inactive tabs and Load more.
-Search and filters live in the URL, so views can be shared.
+search, filters (affiliate, advertiser, countries, type), All/Active/Inactive tabs, Load more and
+the CRM's routing warnings. Search and filters live in the URL, so views can be shared.
 
-- **Data:** `src/lib/rules/repository.ts` (list, lookups) on top of `src/lib/rules/api.ts`
-  (HTTP client + response validation). Configure `RULES_API_URL` and `RULES_API_KEY` in `.env`.
-  The key is only used server-side; the browser never talks to the CRM.
-- **Rule view:** tapping a card opens `/rules/[id]` (`GET /:id`): status, today's usage, routing,
-  schedule, affiliate/advertiser state and record details. "Back" returns to the same filtered list.
-- **Status logic:** `src/lib/rules/status.ts`, evaluated in each rule's own timezone. Precedence:
-  Rule off → Paused (advertiser/affiliate inactive) → Outside hours → Capped → Eligible.
-  `weekly_schedule` rules show "Custom schedule" until that format is supported.
+- **Data:** `src/lib/rules/repository.ts` on top of `src/lib/rules/api.ts` (HTTP client + response
+  validation). Configure `RULES_API_URL` and `RULES_API_KEY` in `.env`. The key is only used
+  server-side; the browser never talks to the CRM. Only GET routes are reachable (path allowlist).
+- **Status, hours, caps, rotation** come from the API's computed fields (same code as the CRM's
+  Distribution Rules page), so the app never disagrees with the CRM. `src/lib/rules/status.ts` only
+  turns them into display text (live countdowns); the page reloads when a working-hours window flips.
+- **Rule view:** tapping a card opens `/rules/[id]`: status + reason, today's usage, routing,
+  working hours (rule and advertiser), country cap pools, the round-robin group, record details.
+- **Not yet:** edits (rules, Resume, rotation reset, country caps, working hours) and View leads.
 - **Tests:** `npm test` (Vitest; the API is mocked, so tests never call the CRM).
 
 ## Authentication

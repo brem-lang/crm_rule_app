@@ -1,34 +1,88 @@
 export type PriorityType = "primary" | "fallback";
 
-/**
- * When a rule may receive leads, in its own timezone.
- * - always: no start/end time set
- * - window: daily window in minutes since midnight; end <= start crosses midnight
- * - custom: a CRM weekly schedule (format not interpreted yet)
- */
-export type Schedule =
-  | { kind: "always"; timezone: string }
-  | { kind: "window"; startMinutes: number; endMinutes: number; timezone: string }
-  | { kind: "custom"; timezone: string };
-
 export type Party = { id: string; name: string; active: boolean };
+export type Advertiser = Party & { paused: boolean };
+
+/** Status computed by the CRM (same code as its Distribution Rules page). */
+export type StatusKind = "eligible" | "rule_off" | "advertiser_inactive" | "paused" | "hours" | "cap" | "unknown";
+export type RuleStatus = { kind: StatusKind; label: string; reason: string };
+
+/**
+ * Hours left / opens in. Rule and advertiser hours combined.
+ * open/closed flip at changesAt (ms since epoch); always = 24/7; never = no hours.
+ */
+export type RuleWindow = {
+  state: "open" | "closed" | "always" | "never" | "unknown";
+  changesAt: number | null;
+  timezone: string;
+};
+
+export type CountryCap = {
+  country: string; // "*" = the affiliate's default cap
+  dailyUsed: number;
+  dailyCap: number | null;
+  hourlyUsed: number;
+  hourlyCap: number | null;
+  timezone: string;
+};
+
+export type RuleCaps = {
+  dailyUsed: number;
+  dailyCap: number;
+  hourlyUsed: number;
+  hourlyCap: number | null;
+  failedToday: number;
+  affiliateCountry: CountryCap | null;
+  advertiserCountry: CountryCap | null;
+};
+
+export type Rotation = { position: number; groupSize: number; isNext: boolean; label: string };
 
 /** A distribution rule as the UI uses it (mapped from the CRM API). */
 export type RuleView = {
   id: string;
   priorityType: PriorityType;
   affiliate: Party;
-  advertiser: Party;
+  advertiser: Advertiser;
   offer: string | null;
   country: string; // ISO 3166-1 alpha-2
+  countryRestricted: boolean;
   enabled: boolean;
   priority: number;
   weight: number;
-  dailyCap: number;
-  hourlyCap: number | null;
-  usage: { daily: number; hourly: number; failedDaily: number };
-  schedule: Schedule;
-  /** ISO timestamps from the API ("" if missing). updatedAt is also the rule's version. */
+  status: RuleStatus;
+  /** Working-hours summaries, e.g. "Mon-Fri 08:00–20:00" or "24/7"; null = none set. */
+  hours: { rule: string | null; advertiser: string | null };
+  window: RuleWindow;
+  caps: RuleCaps;
+  rotation: Rotation | null;
+  timezone: string;
   createdAt: string;
   updatedAt: string;
+};
+
+export type RoutingWarning = {
+  key: string;
+  affiliate: string;
+  country: string;
+  severity: "fallback" | "rejected";
+  fallbackAdvertisers: string[];
+  reasons: string[];
+};
+
+export type RotationMember = {
+  ruleId: string;
+  advertiser: string;
+  position: number;
+  isNext: boolean;
+  sent: number;
+  pending: number;
+  failed: number;
+  lastServedAt: string | null;
+};
+
+export type RotationGroup = {
+  title: string;
+  countingSince: string | null;
+  members: RotationMember[];
 };

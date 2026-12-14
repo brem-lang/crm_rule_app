@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { RulesApiError, toLookups, toRuleView } from "./api";
+import { RulesApiError, toLookups, toRotationGroup, toRuleView } from "./api";
 import { parseRuleQuery } from "./query";
-import { getRule, listRules } from "./repository";
+import { getRule, getRuleRotation, listRules } from "./repository";
 
 // Example rule shaped like the API docs (not real data).
 const apiRule = (over: Record<string, unknown> = {}) => ({
@@ -9,8 +9,9 @@ const apiRule = (over: Record<string, unknown> = {}) => ({
   affiliate_id: "aff-1",
   advertiser_id: "adv-1",
   affiliate: { id: "aff-1", name: "Atlas Traffic", is_active: true },
-  advertiser: { id: "adv-1", name: "Northwind Media", is_active: true },
+  advertiser: { id: "adv-1", name: "Northwind Media", is_active: true, paused: false },
   country_code: "de",
+  country_restricted: false,
   priority: 1,
   weight: 60,
   priority_type: "primary",
@@ -21,62 +22,120 @@ const apiRule = (over: Record<string, unknown> = {}) => ({
   start_time: null,
   end_time: null,
   weekly_schedule: null,
-  timezone: "Europe/Berlin",
-  usage: { daily: 86, hourly: 9, failed_daily: 2 },
+  timezone: "UTC",
+  created_at: "2026-12-14T10:00:00.000000+00:00",
   updated_at: "2026-12-14T11:00:00.000000+00:00",
+  status: { kind: "eligible", label: "Eligible", reason: "Will receive leads" },
+  working_hours: { advertiser: "Mon-Fri 08:00–20:00", rule: "24/7" },
+  window: { state: "open", changes_at: "2026-12-14T20:00:00.000Z", seconds_left: 15120, timezone: "UTC" },
+  caps: {
+    daily_used: 86, daily_cap: 100, hourly_used: 9, hourly_cap: 12, failed_today: 2,
+    affiliate_country: { country: "*", daily_used: 140, daily_cap: 500, hourly_used: 20, hourly_cap: null, timezone: "UTC" },
+    advertiser_country: null,
+  },
+  usage: { daily: 86, hourly: 9, failed_daily: 2 },
+  rotation: { group_key: "x|DE|primary|1|60", group_id: "g1", position: 1, group_size: 3, is_next: true, label: "Next lead" },
   ...over,
 });
 
 describe("toRuleView", () => {
-  it("maps the documented rule object", () => {
+  it("maps the documented rule object, including computed fields", () => {
     expect(toRuleView(apiRule())).toEqual({
       id: "6f1c2a9e-0000-4000-8000-000000000001",
       priorityType: "primary",
       affiliate: { id: "aff-1", name: "Atlas Traffic", active: true },
-      advertiser: { id: "adv-1", name: "Northwind Media", active: true },
+      advertiser: { id: "adv-1", name: "Northwind Media", active: true, paused: false },
       offer: "Crypto DE",
       country: "DE",
+      countryRestricted: false,
       enabled: true,
       priority: 1,
       weight: 60,
-      dailyCap: 100,
-      hourlyCap: 12,
-      usage: { daily: 86, hourly: 9, failedDaily: 2 },
-      schedule: { kind: "always", timezone: "Europe/Berlin" },
-      createdAt: "",
+      status: { kind: "eligible", label: "Eligible", reason: "Will receive leads" },
+      hours: { rule: "24/7", advertiser: "Mon-Fri 08:00–20:00" },
+      window: { state: "open", changesAt: Date.parse("2026-12-14T20:00:00.000Z"), timezone: "UTC" },
+      caps: {
+        dailyUsed: 86, dailyCap: 100, hourlyUsed: 9, hourlyCap: 12, failedToday: 2,
+        affiliateCountry: { country: "*", dailyUsed: 140, dailyCap: 500, hourlyUsed: 20, hourlyCap: null, timezone: "UTC" },
+        advertiserCountry: null,
+      },
+      rotation: { position: 1, groupSize: 3, isNext: true, label: "Next lead" },
+      timezone: "UTC",
+      createdAt: "2026-12-14T10:00:00.000000+00:00",
       updatedAt: "2026-12-14T11:00:00.000000+00:00",
     });
   });
 
-  it("maps schedules", () => {
-    expect(toRuleView(apiRule({ start_time: "08:00", end_time: "20:00" }))?.schedule).toEqual({
-      kind: "window", startMinutes: 480, endMinutes: 1200, timezone: "Europe/Berlin",
+  it("maps every documented status kind and tolerates unknown ones", () => {
+    for (const kind of ["eligible", "rule_off", "advertiser_inactive", "paused", "hours", "cap"]) {
+      expect(toRuleView(apiRule({ status: { kind, label: "L", reason: "R" } }))?.status.kind).toBe(kind);
+    }
+    expect(toRuleView(apiRule({ status: { kind: "brand_new", label: "Something new" } }))?.status).toEqual({
+      kind: "unknown", label: "Something new", reason: "",
     });
-    expect(toRuleView(apiRule({ start_time: "22:00", end_time: null }))?.schedule).toMatchObject({ startMinutes: 1320, endMinutes: 0 });
-    expect(toRuleView(apiRule({ weekly_schedule: { anything: true } }))?.schedule.kind).toBe("custom");
-    expect(toRuleView(apiRule({ start_time: "garbage", end_time: "20:00" }))?.schedule.kind).toBe("always");
+    expect(toRuleView(apiRule({ status: null, is_active: false }))?.status).toEqual({ kind: "rule_off", label: "Rule off", reason: "" });
   });
 
-  it("handles optional and odd values", () => {
-    const r = toRuleView(apiRule({ hourly_cap: null, set_offer_name: "  ", priority_type: "fallback", usage: null, timezone: null }));
-    expect(r).toMatchObject({ hourlyCap: null, offer: null, priorityType: "fallback", usage: { daily: 0, hourly: 0, failedDaily: 0 } });
-    expect(r?.schedule.timezone).toBe("UTC");
-    expect(toRuleView(apiRule({ advertiser: { id: "adv-1", name: "X", is_active: false } }))?.advertiser.active).toBe(false);
+  it("derives changesAt from seconds_left when changes_at is missing", () => {
+    const asOf = Date.parse("2026-12-14T12:00:00Z");
+    const r = toRuleView(apiRule({ window: { state: "closed", changes_at: null, seconds_left: 600, timezone: "Europe/Berlin" } }), asOf);
+    expect(r?.window).toEqual({ state: "closed", changesAt: asOf + 600_000, timezone: "Europe/Berlin" });
+  });
+
+  it("falls back to the first-version fields (usage, top-level caps)", () => {
+    const r = toRuleView(apiRule({ caps: null, rotation: null, status: undefined, window: undefined, working_hours: undefined }));
+    expect(r?.caps).toMatchObject({ dailyUsed: 86, dailyCap: 100, hourlyUsed: 9, hourlyCap: 12, failedToday: 2 });
+    expect(r?.rotation).toBeNull();
+    expect(r?.window.state).toBe("unknown");
+    expect(r?.hours).toEqual({ rule: null, advertiser: null });
+  });
+
+  it("maps paused advertisers, restricted countries and fallback type", () => {
+    const r = toRuleView(apiRule({ advertiser: { id: "adv-1", name: "X", is_active: true, paused: true }, country_restricted: true, priority_type: "fallback" }));
+    expect(r).toMatchObject({ advertiser: { paused: true }, countryRestricted: true, priorityType: "fallback" });
   });
 
   it("drops malformed rules", () => {
     expect(toRuleView(null)).toBeNull();
     expect(toRuleView(apiRule({ id: 5 }))).toBeNull();
     expect(toRuleView(apiRule({ affiliate: null }))).toBeNull();
-    expect(toRuleView(apiRule({ daily_cap: "100" }))).toBeNull();
+    expect(toRuleView(apiRule({ caps: { daily_cap: "100" }, daily_cap: "100" }))).toBeNull();
   });
 });
 
 describe("toLookups", () => {
-  it("maps and sorts parties", () => {
+  it("keeps only affiliates/advertisers/countries that have rules, sorted", () => {
     expect(
-      toLookups({ data: { affiliates: [{ id: "2", name: "Zed", is_active: true }, { id: "1", name: "Atlas", is_active: false }, { bad: 1 }], advertisers: null } }),
-    ).toEqual({ affiliates: [{ id: "1", name: "Atlas", active: false }, { id: "2", name: "Zed", active: true }], advertisers: [] });
+      toLookups({
+        data: {
+          affiliates: [{ id: "2", name: "Zed", is_active: true }, { id: "1", name: "Atlas", is_active: false }, { id: "3", name: "NoRules" }, { bad: 1 }],
+          advertisers: [{ id: "a", name: "Adv" }],
+          affiliate_ids_with_rules: ["1", "2"],
+          countries_with_rules: ["gb", "DE", "XXX"],
+        },
+      }),
+    ).toEqual({
+      affiliates: [{ id: "1", name: "Atlas", active: false }, { id: "2", name: "Zed", active: true }],
+      advertisers: [{ id: "a", name: "Adv", active: true }],
+      countries: ["DE", "GB"],
+    });
+  });
+});
+
+describe("toRotationGroup", () => {
+  it("maps members in turn order, and null data", () => {
+    const g = toRotationGroup({
+      data: {
+        title: "Atlas Traffic · DE · Primary P1 / W50",
+        counting_since: null,
+        members: [
+          { rule_id: "r2", advertiser: { name: "B" }, position: 2, is_next: false, sent: 3, pending: 0, failed: 1, last_served_at: null },
+          { rule_id: "r1", advertiser: { name: "A" }, position: 1, is_next: true, sent: 40, pending: 2, failed: 1, last_served_at: "2026-12-14T10:58:00+00:00" },
+        ],
+      },
+    });
+    expect(g?.members.map((m) => [m.ruleId, m.isNext])).toEqual([["r1", true], ["r2", false]]);
+    expect(toRotationGroup({ data: null })).toBeNull();
   });
 });
 
@@ -93,19 +152,26 @@ describe("listRules (mocked API)", () => {
     fetchMock.mockReset();
   });
 
-  const page = (rules: unknown[], next: string | null) =>
-    new Response(JSON.stringify({ success: true, data: rules, counts: { all: 3, active: 2, inactive: 1 }, next_cursor: next }), { status: 200 });
+  const page = (rules: unknown[], next: string | null, warnings: unknown[] = []) =>
+    new Response(
+      JSON.stringify({ success: true, data: rules, counts: { all: 3, active: 2, inactive: 1 }, routing_warnings: warnings, next_cursor: next }),
+      { status: 200 },
+    );
+  const warning = (key: string, severity: string) => ({
+    key, affiliate_name: "Atlas Traffic", country_code: "DE", severity, fallback_advertisers: ["Bluepeak"], reasons: ["cap reached"],
+  });
 
   it("sends the key and filters, and follows cursors up to the limit", async () => {
     fetchMock
-      .mockResolvedValueOnce(page([apiRule({ id: "r1" }), apiRule({ id: "r2" })], "CUR"))
-      .mockResolvedValueOnce(page([apiRule({ id: "r3" })], null));
+      .mockResolvedValueOnce(page([apiRule({ id: "r1" }), apiRule({ id: "r2" })], "CUR", [warning("a|DE", "fallback")]))
+      .mockResolvedValueOnce(page([apiRule({ id: "r3" })], null, [warning("a|DE", "fallback"), warning("b|GB", "rejected")]));
 
     const q = parseRuleQuery({ tab: "active", country: "DE,GB", affiliate: "11111111-1111-4111-8111-111111111111", q: "atlas" });
     const result = await listRules({ ...q, limit: 30 });
 
     expect(result.items.map((r) => r.id)).toEqual(["r1", "r2", "r3"]);
     expect(result.total).toBe(2); // counts.active for the active tab
+    expect(result.warnings.map((w) => [w.key, w.severity])).toEqual([["b|GB", "rejected"], ["a|DE", "fallback"]]); // deduped, rejected first
     const [url1, init] = fetchMock.mock.calls[0];
     const u1 = new URL(url1);
     expect(u1.origin + u1.pathname).toBe("https://crm.example.com/functions/v1/distribution-rules-api");
@@ -147,7 +213,17 @@ describe("listRules (mocked API)", () => {
     fetchMock.mockClear();
     expect(await getRule("../lookups")).toBeNull();
     expect(await getRule("1;DROP")).toBeNull();
+    expect(await getRuleRotation("../bulk")).toBeNull();
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("gets a rotation group from /:id/rotation (null when not in a group)", async () => {
+    const id = "6f1c2a9e-0000-4000-8000-000000000001";
+    fetchMock.mockResolvedValueOnce(new Response(JSON.stringify({ success: true, data: { title: "G", members: [] } }), { status: 200 }));
+    expect((await getRuleRotation(id))?.title).toBe("G");
+    expect(new URL(fetchMock.mock.calls[0][0]).pathname).toBe(`/functions/v1/distribution-rules-api/${id}/rotation`);
+    fetchMock.mockResolvedValueOnce(new Response(JSON.stringify({ success: true, data: null }), { status: 200 }));
+    expect(await getRuleRotation(id)).toBeNull();
   });
 
   it("surfaces non-404 failures for one rule", async () => {

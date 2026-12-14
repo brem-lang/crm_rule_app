@@ -1,7 +1,7 @@
 import "server-only";
-import { RulesApiError, apiGet, toLookups, toRuleList, toRuleView } from "./api";
+import { RulesApiError, apiGet, toLookups, toRotationGroup, toRuleList, toRuleView } from "./api";
 import { isUuid, type RuleQuery } from "./query";
-import type { Party, RuleView } from "./types";
+import type { Party, RotationGroup, RoutingWarning, RuleView } from "./types";
 
 // Data-access layer for distribution rules: reads from the CRM API.
 // Read-only for now; create/update/delete will be added here later.
@@ -13,7 +13,9 @@ export type RuleListResult = {
   items: RuleView[];
   total: number;
   counts: { all: number; active: number; inactive: number };
-  /** When the data was read (ms since epoch); statuses are computed from it. */
+  /** Routing problems for the affiliate + country groups on the loaded pages. */
+  warnings: RoutingWarning[];
+  /** When the data was read (ms since epoch). */
   asOf: number;
 };
 
@@ -39,64 +41,65 @@ function listParams(query: RuleQuery, limit: number, cursor: string | null): URL
 /** Fetch up to query.limit rules, following the API's cursor pages. */
 export async function listRules(query: RuleQuery): Promise<RuleListResult> {
   const items: RuleView[] = [];
+  const warnings = new Map<string, RoutingWarning>();
   let cursor: string | null = null;
   let counts = { all: 0, active: 0, inactive: 0 };
   let dropped = 0;
+  const asOf = Date.now();
 
   do {
     const pageSize = Math.min(API_MAX_PAGE, query.limit - items.length);
-    const page = toRuleList(await apiGet("", listParams(query, pageSize, cursor)));
+    const page = toRuleList(await apiGet("", listParams(query, pageSize, cursor)), asOf);
     items.push(...page.rules);
+    page.warnings.forEach((w) => warnings.set(w.key, w));
     dropped += page.dropped;
     counts = page.counts;
     cursor = page.nextCursor;
   } while (cursor && items.length < query.limit);
 
   if (dropped) console.warn(`[rules] skipped ${dropped} malformed rule(s) from the API`);
-  return { items: items.slice(0, query.limit), total: counts[query.tab], counts, asOf: Date.now() };
+  return {
+    items: items.slice(0, query.limit),
+    total: counts[query.tab],
+    counts,
+    warnings: [...warnings.values()].sort((a, b) => Number(b.severity === "rejected") - Number(a.severity === "rejected")),
+    asOf,
+  };
 }
 
-// Small per-instance caches for filter options; they change rarely.
-let lookupCache: { at: number; value: Pick<RuleFacets, "affiliate" | "advertiser"> } | null = null;
-let countryCache: { at: number; value: string[] } | null = null;
-
-async function getLookups() {
-  if (lookupCache && Date.now() - lookupCache.at < LOOKUP_TTL_MS) return lookupCache.value;
-  const { affiliates, advertisers } = toLookups(await apiGet("/lookups"));
-  lookupCache = { at: Date.now(), value: { affiliate: affiliates, advertiser: advertisers } };
-  return lookupCache.value;
-}
-
-/** Countries that rules actually use (the API has no country list). */
-async function getCountries(): Promise<string[]> {
-  if (countryCache && Date.now() - countryCache.at < LOOKUP_TTL_MS) return countryCache.value;
-  const codes = new Set<string>();
-  let cursor: string | null = null;
-  let pages = 0;
-  do {
-    const p = new URLSearchParams({ status: "all", limit: String(API_MAX_PAGE) });
-    if (cursor) p.set("cursor", cursor);
-    const page = toRuleList(await apiGet("", p));
-    page.rules.forEach((r) => codes.add(r.country));
-    cursor = page.nextCursor;
-  } while (cursor && ++pages < 10);
-  countryCache = { at: Date.now(), value: [...codes].sort() };
-  return countryCache.value;
-}
+// Filter options change rarely: small per-instance cache.
+let facetCache: { at: number; value: RuleFacets } | null = null;
 
 export async function getRuleFacets(): Promise<RuleFacets> {
-  const [lookups, country] = await Promise.all([getLookups(), getCountries()]);
-  return { ...lookups, country };
+  if (facetCache && Date.now() - facetCache.at < LOOKUP_TTL_MS) return facetCache.value;
+  const lookups = toLookups(await apiGet("/lookups"));
+  facetCache = {
+    at: Date.now(),
+    value: { affiliate: lookups.affiliates, advertiser: lookups.advertisers, country: lookups.countries },
+  };
+  return facetCache.value;
 }
 
 /** One rule by id (with read time), or null if the id is invalid or the API says 404. */
 export async function getRule(id: string): Promise<{ rule: RuleView; asOf: number } | null> {
   if (!isUuid(id)) return null;
   try {
+    const asOf = Date.now();
     const body = await apiGet(`/${id.toLowerCase()}`);
-    const rule = toRuleView(body.data);
+    const rule = toRuleView(body.data, asOf);
     if (!rule) throw new RulesApiError("Rules API returned a malformed rule.", 200);
-    return { rule, asOf: Date.now() };
+    return { rule, asOf };
+  } catch (err) {
+    if (err instanceof RulesApiError && err.status === 404) return null;
+    throw err;
+  }
+}
+
+/** The rule's round-robin group (turn order and counts), or null if it has none. */
+export async function getRuleRotation(id: string): Promise<RotationGroup | null> {
+  if (!isUuid(id)) return null;
+  try {
+    return toRotationGroup(await apiGet(`/${id.toLowerCase()}/rotation`));
   } catch (err) {
     if (err instanceof RulesApiError && err.status === 404) return null;
     throw err;

@@ -8,7 +8,8 @@ import { RuleDetail } from "@/components/rules/rule-detail";
 import { ArrowLeftIcon } from "@/components/ui/icons";
 import { APP_NAME } from "@/config/site";
 import { requireUser } from "@/lib/auth/session";
-import { RulesApiError, getRule } from "@/lib/rules/repository";
+import { nextWindowChange } from "@/lib/rules/status";
+import { RulesApiError, getRule, getRuleRotation } from "@/lib/rules/repository";
 
 export const metadata: Metadata = {
   title: `Rule · ${APP_NAME}`,
@@ -38,6 +39,14 @@ async function Rule({ params }: { params: Params }) {
   const { id } = await params;
 
   let found;
+  const rotationPromise = getRuleRotation(id).then(
+    (group) => group,
+    (err: unknown) => {
+      unstable_rethrow(err);
+      console.error(`[rules] failed to load rotation: ${err instanceof RulesApiError ? err.message : "unexpected error"}`);
+      return "error" as const;
+    },
+  );
   try {
     found = await getRule(id);
   } catch (err) {
@@ -54,10 +63,11 @@ async function Rule({ params }: { params: Params }) {
     );
   }
   if (!found) notFound();
+  const rotation = found.rule.rotation ? await rotationPromise : null;
 
   return (
-    <NowProvider initialNow={found.asOf}>
-      <RuleDetail rule={found.rule} />
+    <NowProvider initialNow={found.asOf} refreshAt={nextWindowChange([found.rule], found.asOf)}>
+      <RuleDetail rule={found.rule} rotation={rotation} />
     </NowProvider>
   );
 }

@@ -2,28 +2,29 @@
 
 import Link from "next/link";
 import { countryName } from "@/lib/rules/countries";
-import { getRuleStatus, progressTone } from "@/lib/rules/status";
+import { progressTone, showsProgress } from "@/lib/rules/status";
 import type { RuleView } from "@/lib/rules/types";
 import { useNow } from "./now-provider";
 import {
+  BANNER_STYLE,
   BAR,
-  MESSAGE_STYLE,
-  STATUS_CHIP,
+  STATUS_STYLE,
   chip,
-  neutralChip as neutral,
-  scheduleLabel,
+  hoursChipLabel,
+  neutralChip,
+  restrictedChip,
+  rotationChip,
   shortId,
-  statusMessage,
   typeLabel,
 } from "./rule-display";
 import { StateSwitch } from "./toggle";
 
 export function RuleCard({ rule }: { rule: RuleView }) {
   const now = useNow();
-  const status = getRuleStatus(rule, now);
-  const isOff = status.kind === "off";
-  const showProgress = status.kind === "eligible" || status.kind === "capped";
-  const message = statusMessage(status);
+  const { status, caps } = rule;
+  const isOff = status.kind === "rule_off";
+  const banner = BANNER_STYLE[status.kind];
+  const withProgress = showsProgress(status.kind);
   const title = `${rule.affiliate.name} → ${rule.advertiser.name}`;
 
   return (
@@ -34,14 +35,13 @@ export function RuleCard({ rule }: { rule: RuleView }) {
     >
       {/* Whole card opens the rule; the card has no other interactive elements. */}
       <Link href={`/rules/${rule.id}`} className="absolute inset-0 z-10 rounded-2xl outline-none" aria-label={`View rule ${title}`} />
+
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
           <p className="font-mono text-xs text-slate-500" title={`Rule ID ${rule.id}`}>
             #{shortId(rule.id)} · {typeLabel(rule)}
           </p>
-          <h2
-            title={title}
-            className={`mt-0.5 truncate text-[15px] font-semibold ${isOff ? "text-slate-500" : "text-slate-900"}`}>
+          <h2 title={title} className={`mt-0.5 truncate text-[15px] font-semibold ${isOff ? "text-slate-500" : "text-slate-900"}`}>
             {rule.affiliate.name} <span aria-label="to">→</span> {rule.advertiser.name}
           </h2>
           {rule.offer && <p className="mt-0.5 truncate text-xs text-slate-500">Offer: {rule.offer}</p>}
@@ -50,29 +50,33 @@ export function RuleCard({ rule }: { rule: RuleView }) {
       </div>
 
       <div className="mt-3 flex flex-wrap gap-1.5">
-        <span className={neutral} title={countryName(rule.country)}>
+        <span className={neutralChip} title={countryName(rule.country)}>
           {rule.country}
         </span>
-        <span className={`${chip} ${STATUS_CHIP[status.kind].className}`}>{STATUS_CHIP[status.kind].label}</span>
-        {!isOff && (
-          <span className={neutral} title={`Times in ${rule.schedule.timezone}`}>
-            {scheduleLabel(rule, status)}
+        {rule.countryRestricted && <span className={restrictedChip}>Restricted</span>}
+        <span className={`${chip} ${STATUS_STYLE[status.kind]}`} title={status.reason || undefined}>
+          {status.label}
+        </span>
+        {!isOff && <span className={neutralChip}>{hoursChipLabel(rule, now)}</span>}
+        {rule.rotation && !isOff && (
+          <span className={rotationChip} title={`Round-robin: position ${rule.rotation.position} of ${rule.rotation.groupSize}`}>
+            {rule.rotation.label}
           </span>
         )}
       </div>
 
-      {message && <p className={`mt-3 rounded-lg px-3 py-2 text-xs ${MESSAGE_STYLE[message.tone]}`}>{message.text}</p>}
+      {banner && status.reason && <p className={`mt-3 rounded-lg px-3 py-2 text-xs ${banner}`}>{status.reason}</p>}
 
-      {showProgress && (
+      {withProgress && !isOff && (
         <div className="mt-3">
           <div className="flex items-baseline justify-between gap-2 text-xs text-slate-600">
             <span>
-              <span className="font-semibold text-slate-900">{rule.usage.daily}</span> / {rule.dailyCap} today
-              {rule.usage.failedDaily > 0 && <span className="text-red-600"> · {rule.usage.failedDaily} failed</span>}
+              <span className="font-semibold text-slate-900">{caps.dailyUsed}</span> / {caps.dailyCap} today
+              {caps.failedToday > 0 && <span className="text-red-600"> · {caps.failedToday} failed</span>}
             </span>
-            {rule.hourlyCap !== null && (
+            {caps.hourlyCap !== null && (
               <span>
-                {rule.usage.hourly} / {rule.hourlyCap} this hour
+                {caps.hourlyUsed} / {caps.hourlyCap} this hour
               </span>
             )}
           </div>
@@ -81,12 +85,12 @@ export function RuleCard({ rule }: { rule: RuleView }) {
             role="progressbar"
             aria-label="Daily cap used"
             aria-valuemin={0}
-            aria-valuemax={rule.dailyCap}
-            aria-valuenow={Math.min(rule.usage.daily, rule.dailyCap)}
+            aria-valuemax={caps.dailyCap}
+            aria-valuenow={Math.min(caps.dailyUsed, caps.dailyCap)}
           >
             <div
-              className={`h-full rounded-full ${BAR[progressTone(rule.usage.daily, rule.dailyCap)]}`}
-              style={{ width: `${Math.min(100, (rule.usage.daily / Math.max(1, rule.dailyCap)) * 100)}%` }}
+              className={`h-full rounded-full ${BAR[progressTone(caps.dailyUsed, caps.dailyCap)]}`}
+              style={{ width: `${Math.min(100, (caps.dailyUsed / Math.max(1, caps.dailyCap)) * 100)}%` }}
             />
           </div>
         </div>
@@ -97,14 +101,14 @@ export function RuleCard({ rule }: { rule: RuleView }) {
           {/* pushes the footer down so cards in a grid row line up */}
           <div className="flex-1" />
           <div className="mt-4 border-t border-slate-100 pt-3 text-xs text-slate-600">
-            {showProgress ? (
+            {withProgress ? (
               <span>
                 Priority <span className="font-semibold text-slate-900">{rule.priority}</span> · Weight{" "}
                 <span className="font-semibold text-slate-900">{rule.weight}</span>
               </span>
             ) : (
               <span>
-                <span className="font-semibold text-slate-900">{rule.usage.daily}</span> / {rule.dailyCap} today · Priority{" "}
+                <span className="font-semibold text-slate-900">{caps.dailyUsed}</span> / {caps.dailyCap} today · Priority{" "}
                 <span className="font-semibold text-slate-900">{rule.priority}</span>
               </span>
             )}

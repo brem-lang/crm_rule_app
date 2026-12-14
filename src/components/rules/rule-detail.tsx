@@ -2,20 +2,20 @@
 
 import type { ReactNode } from "react";
 import { countryName } from "@/lib/rules/countries";
-import { getRuleStatus, progressTone } from "@/lib/rules/status";
-import { formatClock, zonedMinutes } from "@/lib/rules/time";
-import type { Party, RuleView } from "@/lib/rules/types";
+import { describeWindow, progressTone } from "@/lib/rules/status";
+import { formatClock, formatDuration, zonedMinutes } from "@/lib/rules/time";
+import type { CountryCap, Party, RotationGroup, RuleView } from "@/lib/rules/types";
 import { useNow } from "./now-provider";
 import {
+  BANNER_STYLE,
   BAR,
-  MESSAGE_STYLE,
-  STATUS_CHIP,
+  STATUS_STYLE,
   chip,
-  hoursLabel,
+  hoursChipLabel,
   neutralChip,
-  scheduleLabel,
+  restrictedChip,
+  rotationChip,
   shortId,
-  statusMessage,
   typeLabel,
 } from "./rule-display";
 import { StateSwitch } from "./toggle";
@@ -29,15 +29,17 @@ const timestampFormat = new Intl.DateTimeFormat("en-GB", {
   minute: "2-digit",
   timeZone: "UTC",
 });
-function formatTimestamp(iso: string): string {
-  const t = Date.parse(iso);
+function formatTimestamp(iso: string | null): string {
+  const t = iso ? Date.parse(iso) : NaN;
   return Number.isNaN(t) ? "—" : `${timestampFormat.format(t)} UTC`;
 }
 
-export function RuleDetail({ rule }: { rule: RuleView }) {
+export function RuleDetail({ rule, rotation }: { rule: RuleView; rotation: RotationGroup | null | "error" }) {
   const now = useNow();
-  const status = getRuleStatus(rule, now);
-  const message = statusMessage(status);
+  const { status, caps } = rule;
+  const isOff = status.kind === "rule_off";
+  const banner = BANNER_STYLE[status.kind];
+  const w = describeWindow(rule.window, now);
 
   return (
     <div className="space-y-4">
@@ -60,23 +62,27 @@ export function RuleDetail({ rule }: { rule: RuleView }) {
 
         <div className="mt-4 flex flex-wrap gap-1.5">
           <span className={neutralChip}>{rule.country}</span>
-          <span className={`${chip} ${STATUS_CHIP[status.kind].className}`}>{STATUS_CHIP[status.kind].label}</span>
-          {status.kind !== "off" && <span className={neutralChip}>{scheduleLabel(rule, status)}</span>}
+          {rule.countryRestricted && <span className={restrictedChip}>Restricted</span>}
+          <span className={`${chip} ${STATUS_STYLE[status.kind]}`}>{status.label}</span>
+          {!isOff && <span className={neutralChip}>{hoursChipLabel(rule, now)}</span>}
+          {rule.rotation && !isOff && <span className={rotationChip}>{rule.rotation.label}</span>}
         </div>
 
-        {message && <p className={`mt-4 rounded-lg px-3 py-2 text-sm ${MESSAGE_STYLE[message.tone]}`}>{message.text}</p>}
+        {status.reason && (
+          <p className={`mt-4 rounded-lg px-3 py-2 text-sm ${banner ?? "bg-slate-50 text-slate-700"}`}>{status.reason}</p>
+        )}
       </section>
 
       <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
         <Panel title="Today">
-          <Usage label="Daily cap" used={rule.usage.daily} cap={rule.dailyCap} />
-          {rule.hourlyCap !== null ? (
-            <Usage label="This hour" used={rule.usage.hourly} cap={rule.hourlyCap} />
+          <Usage label="Daily cap" used={caps.dailyUsed} cap={caps.dailyCap} />
+          {caps.hourlyCap !== null ? (
+            <Usage label="This hour" used={caps.hourlyUsed} cap={caps.hourlyCap} />
           ) : (
             <Row label="Hourly cap">No hourly limit</Row>
           )}
           <Row label="Failed today">
-            <span className={rule.usage.failedDaily > 0 ? "font-semibold text-red-600" : undefined}>{rule.usage.failedDaily}</span>
+            <span className={caps.failedToday > 0 ? "font-semibold text-red-600" : undefined}>{caps.failedToday}</span>
           </Row>
         </Panel>
 
@@ -85,26 +91,57 @@ export function RuleDetail({ rule }: { rule: RuleView }) {
           <Row label="Weight">{rule.weight}</Row>
           <Row label="Type">{typeLabel(rule)}</Row>
           <Row label="Country">
-            {countryName(rule.country)} ({rule.country})
+            {countryName(rule.country)} ({rule.country}){rule.countryRestricted && " · restricted"}
+          </Row>
+          <Row label="Round-robin">
+            {rule.rotation ? `${rule.rotation.label} (${rule.rotation.position} of ${rule.rotation.groupSize})` : "Not in a group"}
           </Row>
         </Panel>
 
-        <Panel title="Schedule">
-          <Row label="Hours">{hoursLabel(rule)}</Row>
-          <Row label="Timezone">{rule.schedule.timezone}</Row>
-          <Row label="Local time now">{formatClock(zonedMinutes(now, rule.schedule.timezone))}</Row>
-          {rule.schedule.kind === "custom" && (
-            <p className="text-xs text-slate-500">
-              This rule uses a weekly schedule from the CRM. Its days and hours aren&apos;t shown here yet.
-            </p>
-          )}
+        <Panel title="Working hours">
+          <Row label="Rule">{rule.hours.rule ?? "24/7"}</Row>
+          <Row label="Advertiser">{rule.hours.advertiser ?? "No settings (24/7)"}</Row>
+          <Row label="Right now">
+            {w.kind === "open"
+              ? `Open · ${formatDuration(w.minutesLeft)} left`
+              : w.kind === "closed"
+                ? `Closed · opens ${w.opensAt} (in ${formatDuration(w.opensInMinutes)})`
+                : w.kind === "always"
+                  ? "Always open"
+                  : w.kind === "never"
+                    ? "No working hours"
+                    : "—"}
+          </Row>
+          <Row label="Timezone">
+            {rule.window.timezone} · {formatClock(zonedMinutes(now, rule.window.timezone))}
+          </Row>
         </Panel>
 
         <Panel title="Affiliate & advertiser">
           <PartyRow label="Affiliate" party={rule.affiliate} />
-          <PartyRow label="Advertiser" party={rule.advertiser} />
+          <PartyRow label="Advertiser" party={rule.advertiser} paused={rule.advertiser.paused} />
         </Panel>
       </div>
+
+      {(caps.affiliateCountry || caps.advertiserCountry) && (
+        <Panel title="Country caps">
+          {caps.affiliateCountry && (
+            <CountryCapRows
+              label={`Affiliate · ${caps.affiliateCountry.country === "*" ? "default" : caps.affiliateCountry.country}`}
+              cap={caps.affiliateCountry}
+            />
+          )}
+          {caps.advertiserCountry && <CountryCapRows label={`Advertiser pool · ${caps.advertiserCountry.country}`} cap={caps.advertiserCountry} />}
+        </Panel>
+      )}
+
+      {rotation === "error" ? (
+        <Panel title="Rotation">
+          <p className="text-sm text-slate-500">Couldn&apos;t load the rotation group right now.</p>
+        </Panel>
+      ) : (
+        rotation && <RotationPanel group={rotation} currentRuleId={rule.id} />
+      )}
 
       <Panel title="Record">
         <div className="text-sm sm:flex sm:items-baseline sm:justify-between sm:gap-4">
@@ -114,6 +151,49 @@ export function RuleDetail({ rule }: { rule: RuleView }) {
         <Row label="Created">{formatTimestamp(rule.createdAt)}</Row>
         <Row label="Last updated">{formatTimestamp(rule.updatedAt)}</Row>
       </Panel>
+    </div>
+  );
+}
+
+function RotationPanel({ group, currentRuleId }: { group: RotationGroup; currentRuleId: string }) {
+  return (
+    <Panel title="Rotation">
+      <p className="text-sm text-slate-600">{group.title}</p>
+      <p className="text-xs text-slate-500">
+        Counting since {group.countingSince ? formatTimestamp(group.countingSince) : "the group began"}
+      </p>
+      <ol className="divide-y divide-slate-100 rounded-xl border border-slate-200">
+        {group.members.map((m) => (
+          <li key={m.ruleId || m.position} className={`flex items-center gap-3 px-3 py-2.5 text-sm ${m.ruleId === currentRuleId ? "bg-indigo-50/50" : ""}`}>
+            <span className="w-6 shrink-0 text-center font-mono text-xs text-slate-500">{m.position}</span>
+            <div className="min-w-0 flex-1">
+              <p className="truncate font-medium text-slate-900">{m.advertiser}</p>
+              {m.ruleId === currentRuleId && <p className="text-xs font-medium text-indigo-700">This rule</p>}
+              <p className="text-xs text-slate-500">
+                {m.sent} sent · {m.pending} pending · {m.failed} failed
+                {m.lastServedAt && ` · last ${formatTimestamp(m.lastServedAt)}`}
+              </p>
+            </div>
+            {m.isNext && <span className={rotationChip}>Next lead</span>}
+          </li>
+        ))}
+      </ol>
+    </Panel>
+  );
+}
+
+function CountryCapRows({ label, cap }: { label: string; cap: CountryCap }) {
+  return (
+    <div className="space-y-2">
+      <p className="text-xs font-medium text-slate-500">
+        {label} <span className="font-normal">({cap.timezone})</span>
+      </p>
+      {cap.dailyCap !== null ? <Usage label="Daily" used={cap.dailyUsed} cap={cap.dailyCap} /> : <Row label="Daily">{cap.dailyUsed} · no limit</Row>}
+      {cap.hourlyCap !== null ? (
+        <Usage label="This hour" used={cap.hourlyUsed} cap={cap.hourlyCap} />
+      ) : (
+        <Row label="This hour">{cap.hourlyUsed} · no limit</Row>
+      )}
     </div>
   );
 }
@@ -136,15 +216,12 @@ function Row({ label, children }: { label: string; children: ReactNode }) {
   );
 }
 
-function PartyRow({ label, party }: { label: string; party: Party }) {
+function PartyRow({ label, party, paused = false }: { label: string; party: Party; paused?: boolean }) {
+  const state = !party.active ? "Inactive" : paused ? "Paused" : "Active";
+  const style = state === "Active" ? "border-emerald-200 bg-emerald-50 text-emerald-700" : "border-amber-300 bg-amber-50 text-amber-700";
   return (
     <Row label={label}>
-      <span className="font-medium">{party.name}</span>{" "}
-      <span
-        className={`${chip} ml-1 ${party.active ? "border-emerald-200 bg-emerald-50 text-emerald-700" : "border-amber-300 bg-amber-50 text-amber-700"}`}
-      >
-        {party.active ? "Active" : "Inactive"}
-      </span>
+      <span className="font-medium">{party.name}</span> <span className={`${chip} ml-1 ${style}`}>{state}</span>
     </Row>
   );
 }

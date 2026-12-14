@@ -1,11 +1,13 @@
 import Link from "next/link";
 import { XIcon } from "@/components/ui/icons";
 import type { RuleFacets, RuleListResult } from "@/lib/rules/repository";
+import { nextWindowChange } from "@/lib/rules/status";
 import { FILTER_KEYS, FILTER_LABELS, PAGE_SIZE, hrefFor, type FilterKey, type RuleQuery, type RuleTab } from "@/lib/rules/query";
 import { FilterDialog } from "./filter-dialog";
 import { RememberListUrl } from "./list-url";
 import { NowProvider } from "./now-provider";
 import { RuleCard } from "./rule-card";
+import { RoutingWarnings } from "./routing-warnings";
 import { SearchBox } from "./search-box";
 
 const TAB_LABELS: Record<RuleTab, string> = { all: "All", active: "Active", inactive: "Inactive" };
@@ -85,6 +87,7 @@ export function RuleList({
       </div>
 
       <section aria-label="Rules" className="mx-auto max-w-6xl px-4 py-4 sm:px-6 sm:py-6">
+        <RoutingWarnings warnings={result.warnings} />
         {shown === 0 ? (
           <div className="rounded-2xl border border-dashed border-slate-300 bg-white px-6 py-12 text-center">
             <p className="font-medium text-slate-900">No rules match</p>
@@ -94,7 +97,7 @@ export function RuleList({
             </Link>
           </div>
         ) : (
-          <NowProvider initialNow={now}>
+          <NowProvider initialNow={now} refreshAt={nextWindowChange(result.items, now)}>
             <div className="grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-3 lg:gap-4">
               {result.items.map((rule) => (
                 <RuleCard key={rule.id} rule={rule} />

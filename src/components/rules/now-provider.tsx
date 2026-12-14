@@ -1,15 +1,28 @@
 "use client";
 
-import { createContext, use, useEffect, useState, type ReactNode } from "react";
+import { useRouter } from "next/navigation";
+import { createContext, use, useEffect, useRef, useState, type ReactNode } from "react";
 
 const NowContext = createContext<number | null>(null);
 
 /**
- * Shares one "current time" for all cards. Starts from the server's time
- * (so the first client render matches the HTML) and ticks on each minute.
+ * Shares one "current time" for countdowns. Starts from the server's read
+ * time (so the first client render matches the HTML) and ticks each minute.
+ * When `refreshAt` passes (a working-hours window opened/closed), it reloads
+ * the data once so statuses computed by the CRM stay correct.
  */
-export function NowProvider({ initialNow, children }: { initialNow: number; children: ReactNode }) {
+export function NowProvider({
+  initialNow,
+  refreshAt = null,
+  children,
+}: {
+  initialNow: number;
+  refreshAt?: number | null;
+  children: ReactNode;
+}) {
+  const router = useRouter();
   const [now, setNow] = useState(initialNow);
+  const refreshedFor = useRef<number | null>(null);
 
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout>;
@@ -22,6 +35,13 @@ export function NowProvider({ initialNow, children }: { initialNow: number; chil
     schedule();
     return () => clearTimeout(timer);
   }, []);
+
+  useEffect(() => {
+    if (refreshAt !== null && now >= refreshAt && refreshedFor.current !== refreshAt) {
+      refreshedFor.current = refreshAt;
+      router.refresh();
+    }
+  }, [now, refreshAt, router]);
 
   return <NowContext value={now}>{children}</NowContext>;
 }

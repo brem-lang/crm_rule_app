@@ -30,25 +30,13 @@ export function formatClock(minutes: number): string {
   return `${pad2(Math.floor(m / 60))}:${pad2(m % 60)}`;
 }
 
-/** 480, 1200 -> "08–20"; 510, 1200 -> "08:30–20:00" */
-export function formatWindow(start: number, end: number): string {
-  if (start % 60 === 0 && end % 60 === 0) {
-    return `${pad2((start / 60) % 24)}–${pad2(end / 60 === 0 ? 24 : end / 60)}`;
-  }
-  return `${formatClock(start)}–${formatClock(end)}`;
-}
-
-/** 252 -> "4h 12m", 185 -> "3h 05m", 45 -> "45m" */
+/** 252 -> "4h 12m", 185 -> "3h 05m", 45 -> "45m", 1560 -> "1d 2h" */
 export function formatDuration(totalMinutes: number): string {
   const m = Math.max(0, Math.round(totalMinutes));
   if (m < 60) return `${m}m`;
-  return `${Math.floor(m / 60)}h ${pad2(m % 60)}m`;
+  if (m < MINUTES_PER_DAY) return `${Math.floor(m / 60)}h ${pad2(m % 60)}m`;
+  const days = Math.floor(m / MINUTES_PER_DAY);
+  const hours = Math.floor((m % MINUTES_PER_DAY) / 60);
+  return hours ? `${days}d ${hours}h` : `${days}d`;
 }
 
-/** "08:30" -> 510; invalid -> null */
-export function parseClock(value: string): number | null {
-  const match = /^([01]?\d|2[0-4]):([0-5]\d)(?::[0-5]\d)?$/.exec(value.trim());
-  if (!match) return null;
-  const minutes = Number(match[1]) * 60 + Number(match[2]);
-  return minutes <= MINUTES_PER_DAY ? minutes : null;
-}
