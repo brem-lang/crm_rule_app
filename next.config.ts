@@ -50,6 +50,11 @@ const nextConfig: NextConfig = {
       },
     },
   },
+  async redirects() {
+    // No dashboard yet: send the app root to sign-in.
+    // Temporary (307) so browsers don't cache it once a dashboard exists.
+    return [{ source: "/", destination: "/login", permanent: false }];
+  },
   async headers() {
     return [{ source: "/(.*)", headers: securityHeaders }];
   },
