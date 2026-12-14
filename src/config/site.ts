@@ -1,3 +1,3 @@
-// Product name shown in the UI. The design uses a "[CRM NAME]" placeholder;
-// change it here once the final name is decided.
-export const APP_NAME = "CRM Rule App";
+// Product name shown in the UI.
+// Change it here to rename the app everywhere.
+export const APP_NAME = "Megatron Rule App";
