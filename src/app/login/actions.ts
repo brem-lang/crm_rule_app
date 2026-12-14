@@ -63,7 +63,7 @@ export async function signIn(
   if (!created) {
     return { error: "Sign-in is temporarily unavailable.", identifier };
   }
-  redirect("/dashboard");
+  redirect("/");
 }
 
 export async function signOut() {

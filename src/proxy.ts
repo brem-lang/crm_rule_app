@@ -24,7 +24,7 @@ export async function proxy(request: NextRequest) {
 
   if (PUBLIC_PATHS.has(pathname)) {
     return session
-      ? NextResponse.redirect(new URL("/dashboard", request.url))
+      ? NextResponse.redirect(new URL("/", request.url))
       : NextResponse.next();
   }
 

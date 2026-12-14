@@ -50,10 +50,6 @@ const nextConfig: NextConfig = {
       },
     },
   },
-  async redirects() {
-    // App root goes to the dashboard; proxy.ts sends signed-out users to /login.
-    return [{ source: "/", destination: "/dashboard", permanent: false }];
-  },
   async headers() {
     return [{ source: "/(.*)", headers: securityHeaders }];
   },

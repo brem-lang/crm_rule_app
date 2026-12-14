@@ -11,6 +11,18 @@ npm run auth:setup -- --write   # prompts for login, writes the values into .env
 npm run dev          # http://localhost:3000
 ```
 
+## Distribution Rules (homepage)
+
+`/` lists distribution rules with search, filters, status tabs, paging, on/off toggles and
+"Resume" for paused advertisers. Search and filters live in the URL, so views can be shared.
+
+- **Data:** `src/lib/rules/repository.ts` is the only place that reads/writes rules. It currently
+  serves **sample data held in memory**: changes are lost on restart and are not shared between
+  Vercel instances. Replace its functions with database or CRM API calls; the UI does not change.
+- **Status logic:** `src/lib/rules/status.ts`, evaluated in each rule's own timezone. Precedence:
+  Rule off → Paused → Outside hours → Capped → Eligible.
+- **Tests:** `npm test` (Vitest unit tests for status, time, query parsing and the repository).
+
 ## Authentication
 
 Single admin login, configured with environment variables (see `.env.example`):
