@@ -6,8 +6,8 @@ Next.js app for managing CRM distribution rules, deployed on Vercel.
 
 ```bash
 npm install
-npm run auth:setup   # prompts for login, prints the env vars to save
-# paste the output into .env.local (or .env); both are gitignored
+npm run auth:setup -- --write   # prompts for login, writes the values into .env
+# or: npm run auth:setup          # prints the lines to paste yourself
 npm run dev          # http://localhost:3000
 ```
 
@@ -22,7 +22,7 @@ Single admin login, configured with environment variables (see `.env.example`):
 | `AUTH_SECRET` | 32+ random characters used to sign session cookies |
 | `ALLOWED_IPS` | Optional comma-separated IP allowlist; unset = all IPs |
 
-- To change the password, run `npm run auth:setup` again and replace the values.
+- To change the password: `npm run auth:setup -- --write --keep-secret` (keeps everyone signed in), then restart the server.
 - Changing `AUTH_SECRET` signs everyone out.
 - On Vercel, add the same variables under **Project → Settings → Environment Variables**, then redeploy.
 - Failed sign-ins are rate limited per server instance (best effort). For a global
