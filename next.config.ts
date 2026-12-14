@@ -51,9 +51,8 @@ const nextConfig: NextConfig = {
     },
   },
   async redirects() {
-    // No dashboard yet: send the app root to sign-in.
-    // Temporary (307) so browsers don't cache it once a dashboard exists.
-    return [{ source: "/", destination: "/login", permanent: false }];
+    // App root goes to the dashboard; proxy.ts sends signed-out users to /login.
+    return [{ source: "/", destination: "/dashboard", permanent: false }];
   },
   async headers() {
     return [{ source: "/(.*)", headers: securityHeaders }];
