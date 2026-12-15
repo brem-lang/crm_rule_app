@@ -29,7 +29,7 @@ export default function LoginPage() {
           <LoginForm />
         </section>
 
-        <footer className="mt-auto px-6 pb-10 pt-16 text-center text-[13px] sm:pt-12 sm:pb-8 leading-relaxed text-slate-500">
+        <footer className="mt-auto px-6 pb-10 pt-16 text-center text-sm sm:pt-12 sm:pb-8 leading-relaxed text-slate-500">
           <p className="flex items-center justify-center gap-1.5">
             <ShieldIcon className="size-4 shrink-0" />
             Access is restricted to approved staff and IPs.

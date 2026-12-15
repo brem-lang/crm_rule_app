@@ -101,7 +101,7 @@ export function ScheduleEditor({
             onPointerUp={() => (paint.current = null)}
             onPointerLeave={() => (paint.current = null)}
           >
-            <div className="grid min-w-[320px] grid-cols-[2.25rem_repeat(24,minmax(0,1fr))] gap-px text-[10px] text-slate-400">
+            <div className="grid min-w-[320px] grid-cols-[2.25rem_repeat(24,minmax(0,1fr))] gap-px text-[11px] text-slate-400">
               <span />
               {Array.from({ length: 24 }, (_, h) => (
                 <button key={h} type="button" onClick={() => setHour(h)} className="text-center hover:text-slate-700" aria-label={`Toggle ${h}:00 on all days`}>

@@ -59,7 +59,7 @@ export function RuleCard({ rule, canEdit = false }: { rule: RuleView; canEdit?: 
           <p className={`font-mono text-xs text-slate-500 ${selecting ? "pl-7" : ""}`} title={`Rule ID ${rule.id}`}>
             #{shortId(rule.id)} · {typeLabel(rule)}
           </p>
-          <h2 title={title} className={`mt-0.5 truncate text-[15px] font-semibold ${isOff ? "text-slate-500" : "text-slate-900"}`}>
+          <h2 title={title} className={`mt-0.5 truncate text-base font-semibold ${isOff ? "text-slate-500" : "text-slate-900"}`}>
             {rule.affiliate.name} <span aria-label="to">→</span> {rule.advertiser.name}
           </h2>
           {rule.offer && <p className="mt-0.5 truncate text-xs text-slate-500">Offer: {rule.offer}</p>}
