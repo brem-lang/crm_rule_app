@@ -34,6 +34,7 @@ export function BulkCreateForm({ options }: { options: Omit<RuleFormOptions, "ti
         <MultiPicker
           name="country_codes"
           label="Countries"
+          countryCodes
           options={options.countries.map((c) => ({ value: c.code, label: `${c.name} (${c.code})` }))}
           selected={countries}
           onChange={setCountries}

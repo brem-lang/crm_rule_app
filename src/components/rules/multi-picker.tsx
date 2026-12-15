@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { searchOptions } from "@/lib/rules/search";
 
 export type PickOption = { value: string; label: string; hint?: string };
 
@@ -12,6 +13,7 @@ export function MultiPicker({
   selected,
   onChange,
   error,
+  countryCodes = false,
 }: {
   name: string;
   label: string;
@@ -19,10 +21,11 @@ export function MultiPicker({
   selected: string[];
   onChange: (values: string[]) => void;
   error?: string;
+  /** Country list: a 2-letter code ("ES") shows only that country. */
+  countryCodes?: boolean;
 }) {
   const [filter, setFilter] = useState("");
-  const f = filter.trim().toLowerCase();
-  const shown = f ? options.filter((o) => o.label.toLowerCase().includes(f) || o.value.toLowerCase() === f) : options;
+  const shown = searchOptions(options, filter, { countryCodes });
   const set = new Set(selected);
   const toggle = (v: string) => onChange(set.has(v) ? selected.filter((x) => x !== v) : [...selected, v]);
 
@@ -41,7 +44,7 @@ export function MultiPicker({
             type="search"
             value={filter}
             onChange={(e) => setFilter(e.target.value)}
-            placeholder={`Search ${label.toLowerCase()}`}
+            placeholder={countryCodes ? "Search name or code (e.g. ES)" : `Search ${label.toLowerCase()}`}
             aria-label={`Search ${label.toLowerCase()}`}
             className="h-10 w-full border-b border-slate-100 px-3 text-sm outline-none placeholder:text-slate-400"
           />

@@ -87,7 +87,8 @@ export function CountryCapsForm({
           value={adding}
           onChange={setAdding}
           options={countryOptions(countries.filter((c) => !used.has(c.code)))}
-          placeholder="Add a country…"
+          countryCodes
+          placeholder="Add a country (name or code)…"
           size="sm"
           className="flex-1"
           aria-label="Country to add"

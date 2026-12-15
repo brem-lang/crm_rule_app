@@ -101,7 +101,7 @@ export function RuleForm({
               <Combobox id="advertiser_id" name="advertiser_id" options={partyOptions(options.advertisers)} placeholder="Search advertisers" {...errorProps("advertiser_id", state)} />
             </Field>
             <Field label="Country" htmlFor="country_code" error={err.country_code}>
-              <Combobox id="country_code" name="country_code" options={countryOptions(options.countries)} placeholder="Search countries" {...errorProps("country_code", state)} />
+              <Combobox id="country_code" name="country_code" options={countryOptions(options.countries)} countryCodes placeholder="Search country or code (e.g. ES)" {...errorProps("country_code", state)} />
             </Field>
           </>
         )}

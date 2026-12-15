@@ -1,6 +1,7 @@
 "use client";
 
 import { useId, useMemo, useRef, useState, type KeyboardEvent } from "react";
+import { searchOptions } from "@/lib/rules/search";
 
 export type ComboOption = { value: string; label: string; hint?: string };
 
@@ -21,6 +22,7 @@ export function Combobox({
   placeholder = "Choose…",
   className = "",
   size = "md",
+  countryCodes = false,
   ...aria
 }: {
   id?: string;
@@ -32,6 +34,8 @@ export function Combobox({
   placeholder?: string;
   className?: string;
   size?: "md" | "sm";
+  /** Country list: a 2-letter code ("ES") shows only that country. */
+  countryCodes?: boolean;
   "aria-invalid"?: boolean;
   "aria-describedby"?: string;
   "aria-label"?: string;
@@ -48,19 +52,7 @@ export function Combobox({
   const [active, setActive] = useState(0);
   const listRef = useRef<HTMLUListElement>(null);
 
-  const filtered = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    if (!q) return options;
-    // Prefix matches first, then anywhere; exact code matches ("DE") count as prefix.
-    const starts: ComboOption[] = [];
-    const contains: ComboOption[] = [];
-    for (const o of options) {
-      const label = o.label.toLowerCase();
-      if (label.startsWith(q) || o.value.toLowerCase() === q) starts.push(o);
-      else if (label.includes(q) || (o.hint ?? "").toLowerCase().includes(q)) contains.push(o);
-    }
-    return [...starts, ...contains];
-  }, [options, query]);
+  const filtered = useMemo(() => searchOptions(options, query, { countryCodes }), [options, query, countryCodes]);
   const shown = filtered.slice(0, MAX_SHOWN);
 
   const openList = () => {
