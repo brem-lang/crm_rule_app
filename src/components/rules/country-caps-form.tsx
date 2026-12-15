@@ -2,7 +2,9 @@
 
 import { useState } from "react";
 import { FormMessage, inputClass, primaryButton, secondaryButton, useFormAction } from "@/components/ui/form";
+import { Combobox } from "@/components/ui/combobox";
 import { XIcon } from "@/components/ui/icons";
+import { countryOptions, timezoneOptions } from "./rule-form";
 import type { ActionState } from "@/lib/rules/action-state";
 
 export type CapRow = { country_code: string; daily_cap: string; hourly_cap: string; timezone: string; is_active: boolean };
@@ -27,6 +29,7 @@ export function CountryCapsForm({
   const err = state.fields ?? {};
   const used = new Set(rows.map((r) => r.country_code));
   const update = (i: number, patch: Partial<CapRow>) => setRows((rs) => rs.map((r, j) => (j === i ? { ...r, ...patch } : r)));
+  const zoneOptions = timezoneOptions(timezones);
   const name = (code: string) => countries.find((c) => c.code === code)?.name ?? code;
 
   return (
@@ -68,13 +71,7 @@ export function CountryCapsForm({
             </label>
             <label className="text-xs font-medium text-slate-600">
               Time zone
-              <select value={row.timezone} onChange={(e) => update(i, { timezone: e.target.value })} className={`${small} mt-1`}>
-                {timezones.map((z) => (
-                  <option key={z} value={z}>
-                    {z.replaceAll("_", " ")}
-                  </option>
-                ))}
-              </select>
+              <Combobox value={row.timezone} onChange={(v) => update(i, { timezone: v })} options={zoneOptions} size="sm" className="mt-1" aria-label={`Time zone for ${name(row.country_code)}`} />
             </label>
             <label className="flex items-end gap-2 pb-2.5 text-sm text-slate-700">
               <input type="checkbox" checked={row.is_active} onChange={(e) => update(i, { is_active: e.target.checked })} className="size-4 accent-indigo-600" />
@@ -86,16 +83,15 @@ export function CountryCapsForm({
       ))}
 
       <div className="flex gap-2">
-        <select value={adding} onChange={(e) => setAdding(e.target.value)} aria-label="Country to add" className={`${small} flex-1`}>
-          <option value="">Add a country…</option>
-          {countries
-            .filter((c) => !used.has(c.code))
-            .map((c) => (
-              <option key={c.code} value={c.code}>
-                {c.name} ({c.code})
-              </option>
-            ))}
-        </select>
+        <Combobox
+          value={adding}
+          onChange={setAdding}
+          options={countryOptions(countries.filter((c) => !used.has(c.code)))}
+          placeholder="Add a country…"
+          size="sm"
+          className="flex-1"
+          aria-label="Country to add"
+        />
         <button
           type="button"
           disabled={!adding}

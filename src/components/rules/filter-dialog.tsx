@@ -3,12 +3,15 @@
 import { startNavigationProgress } from "@/components/navigation-progress";
 import { useRouter } from "next/navigation";
 import { useRef, useState } from "react";
-import { FilterIcon, XIcon } from "@/components/ui/icons";
+import { FilterIcon, SearchIcon, XIcon } from "@/components/ui/icons";
 import { countryName } from "@/lib/rules/countries";
 import { FILTER_KEYS, FILTER_LABELS, PRIORITY_TYPES, SINGLE_VALUE, activeFilterCount, hrefFor, type FilterKey, type RuleQuery } from "@/lib/rules/query";
 import type { RuleFacets } from "@/lib/rules/repository";
 
 type Facets = Record<FilterKey, string[]>;
+
+/** Sections with more options than this get a search box. */
+const SEARCH_FROM = 6;
 type Option = { value: string; label: string };
 
 function optionsFor(key: FilterKey, facets: RuleFacets): Option[] {
@@ -29,10 +32,12 @@ export function FilterDialog({ query, facets }: { query: RuleQuery; facets: Rule
   const router = useRouter();
   const dialog = useRef<HTMLDialogElement>(null);
   const [draft, setDraft] = useState<Facets>(() => pickFilters(query));
+  const [search, setSearch] = useState<Partial<Record<FilterKey, string>>>({});
   const count = activeFilterCount(query);
 
   function open() {
     setDraft(pickFilters(query));
+    setSearch({});
     dialog.current?.showModal();
   }
 
@@ -92,8 +97,21 @@ export function FilterDialog({ query, facets }: { query: RuleQuery; facets: Rule
                   {FILTER_LABELS[key]}
                   {SINGLE_VALUE[key] && <span className="ml-1.5 font-normal text-slate-400">· choose one</span>}
                 </legend>
+                {optionsFor(key, facets).length > SEARCH_FROM && (
+                  <div className="relative mb-2">
+                    <SearchIcon className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-slate-400" />
+                    <input
+                      type="search"
+                      value={search[key] ?? ""}
+                      onChange={(e) => setSearch((s) => ({ ...s, [key]: e.target.value }))}
+                      placeholder={`Search ${FILTER_LABELS[key].toLowerCase()}`}
+                      aria-label={`Search ${FILTER_LABELS[key].toLowerCase()} options`}
+                      className="h-10 w-full rounded-xl border border-slate-200 bg-white pl-9 pr-3 text-sm outline-none placeholder:text-slate-400 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20"
+                    />
+                  </div>
+                )}
                 <div className="flex flex-wrap gap-2">
-                  {optionsFor(key, facets).map(({ value, label }) => {
+                  {matching(optionsFor(key, facets), search[key], draft[key]).map(({ value, label }) => {
                     const checked = draft[key].includes(value);
                     return (
                       <label
@@ -114,6 +132,9 @@ export function FilterDialog({ query, facets }: { query: RuleQuery; facets: Rule
                       </label>
                     );
                   })}
+                  {matching(optionsFor(key, facets), search[key], draft[key]).length === 0 && (
+                    <p className="text-sm text-slate-500">No matches</p>
+                  )}
                 </div>
               </fieldset>
             ))}
@@ -139,6 +160,13 @@ export function FilterDialog({ query, facets }: { query: RuleQuery; facets: Rule
       </dialog>
     </>
   );
+}
+
+/** Options matching the search; ticked ones always stay visible. */
+function matching(options: Option[], q: string | undefined, ticked: string[]): Option[] {
+  const term = q?.trim().toLowerCase();
+  if (!term) return options;
+  return options.filter((o) => ticked.includes(o.value) || o.label.toLowerCase().includes(term) || o.value.toLowerCase() === term);
 }
 
 function pickFilters(query: RuleQuery): Facets {

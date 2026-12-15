@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { Combobox } from "@/components/ui/combobox";
 import { Field, FormMessage, errorProps, inputClass, primaryButton, secondaryButton, useFormAction } from "@/components/ui/form";
 import type { ActionState } from "@/lib/rules/action-state";
 import type { Matrix } from "@/lib/rules/schedule";
@@ -42,7 +43,10 @@ export const NEW_RULE: RuleFormInitial = {
   matrix: null,
 };
 
-const partyLabel = (p: Party) => (p.active ? p.name : `${p.name} (inactive)`);
+export const partyOptions = (parties: Party[]) => parties.map((p) => ({ value: p.id, label: p.name, hint: p.active ? undefined : "inactive" }));
+export const countryOptions = (countries: { code: string; name: string }[]) =>
+  countries.map((c) => ({ value: c.code, label: `${c.name} (${c.code})` }));
+export const timezoneOptions = (zones: string[]) => zones.map((z) => ({ value: z, label: z.replaceAll("_", " ") }));
 
 export function RuleForm({
   mode,
@@ -91,40 +95,13 @@ export function RuleForm({
         ) : (
           <>
             <Field label="Affiliate" htmlFor="affiliate_id" error={err.affiliate_id}>
-              <select id="affiliate_id" name="affiliate_id" defaultValue="" className={inputClass} {...errorProps("affiliate_id", state)}>
-                <option value="" disabled>
-                  Choose an affiliate
-                </option>
-                {options.affiliates.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {partyLabel(p)}
-                  </option>
-                ))}
-              </select>
+              <Combobox id="affiliate_id" name="affiliate_id" options={partyOptions(options.affiliates)} placeholder="Search affiliates" {...errorProps("affiliate_id", state)} />
             </Field>
             <Field label="Advertiser" htmlFor="advertiser_id" error={err.advertiser_id}>
-              <select id="advertiser_id" name="advertiser_id" defaultValue="" className={inputClass} {...errorProps("advertiser_id", state)}>
-                <option value="" disabled>
-                  Choose an advertiser
-                </option>
-                {options.advertisers.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {partyLabel(p)}
-                  </option>
-                ))}
-              </select>
+              <Combobox id="advertiser_id" name="advertiser_id" options={partyOptions(options.advertisers)} placeholder="Search advertisers" {...errorProps("advertiser_id", state)} />
             </Field>
             <Field label="Country" htmlFor="country_code" error={err.country_code}>
-              <select id="country_code" name="country_code" defaultValue="" className={inputClass} {...errorProps("country_code", state)}>
-                <option value="" disabled>
-                  Choose a country
-                </option>
-                {options.countries.map((c) => (
-                  <option key={c.code} value={c.code}>
-                    {c.name} ({c.code})
-                  </option>
-                ))}
-              </select>
+              <Combobox id="country_code" name="country_code" options={countryOptions(options.countries)} placeholder="Search countries" {...errorProps("country_code", state)} />
             </Field>
           </>
         )}
@@ -200,13 +177,7 @@ export function RuleForm({
       <section className="space-y-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm shadow-slate-900/[0.03]">
         <h2 className="text-sm font-semibold text-slate-900">Schedule</h2>
         <Field label="Time zone" htmlFor="timezone" error={err.timezone}>
-          <select id="timezone" name="timezone" defaultValue={initial.timezone} className={inputClass} {...errorProps("timezone", state)}>
-            {options.timezones.map((z) => (
-              <option key={z} value={z}>
-                {z.replaceAll("_", " ")}
-              </option>
-            ))}
-          </select>
+          <Combobox id="timezone" name="timezone" defaultValue={initial.timezone} options={timezoneOptions(options.timezones)} placeholder="Search time zones" {...errorProps("timezone", state)} />
         </Field>
         <ScheduleEditor
           initialMode={initial.hoursMode}

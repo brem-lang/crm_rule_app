@@ -91,3 +91,13 @@ describe("parseCountryCaps", () => {
     expect(parseCountryCaps(form({ caps: "{oops" })).errors._form).toBeTruthy();
   });
 });
+
+describe("countries", async () => {
+  const { allCountryCodes, isCountryCode } = await import("./countries");
+  it("only offers current ISO codes (+XK), one per name", () => {
+    const codes = allCountryCodes();
+    expect(codes).toHaveLength(250);
+    for (const bad of ["DD", "UK", "SU", "YU", "ZR", "EU", "UN", "ZZ", "XA"]) expect(isCountryCode(bad)).toBe(false);
+    for (const ok of ["DE", "GB", "PH", "XK", "AE"]) expect(isCountryCode(ok)).toBe(true);
+  });
+});
