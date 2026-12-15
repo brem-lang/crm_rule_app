@@ -58,3 +58,16 @@ Single admin login, configured with environment variables (see `.env.example`):
 How it works: `src/proxy.ts` checks the IP allowlist and session cookie on every request;
 protected pages also call `requireUser()` (`src/lib/auth/session.ts`). `/api/health` stays public
 for uptime monitoring.
+
+## Installable app (PWA)
+
+- `src/app/manifest.ts` (name, colours, icons in `public/icons/`), registered service worker
+  `public/sw.js` (production only), offline page `public/offline.html`.
+- The service worker caches **no pages or rule data**: everything behind the login always comes from
+  the network, so nothing sensitive or stale is stored on the device. Only hashed build assets
+  (`/_next/static/`), icons and the offline page are cached.
+- The manifest, service worker, icons and offline page are public (excluded in `src/proxy.ts`); none
+  contain data.
+- Install: Android/desktop Chrome shows an install option; on iPhone use Share → Add to Home Screen.
+  Requires HTTPS (fine on Vercel; `localhost` also works for testing).
+- After changing `sw.js`, bump `VERSION` so old caches are cleared.

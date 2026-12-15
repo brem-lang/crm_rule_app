@@ -42,8 +42,9 @@ export async function proxy(request: NextRequest) {
 }
 
 export const config = {
-  // Everything except static assets, icons and the uptime health check.
+  // Everything except static assets, icons, PWA files (manifest, service worker,
+  // offline page; none contain data) and the uptime health check.
   matcher: [
-    "/((?!_next/static|_next/image|favicon\\.ico|icon\\.svg|apple-icon\\.png|api/health$).*)",
+    "/((?!_next/static|_next/image|favicon\\.ico|icon\\.svg|apple-icon\\.png|manifest\\.webmanifest$|sw\\.js$|offline\\.html$|icons/|api/health$).*)",
   ],
 };
