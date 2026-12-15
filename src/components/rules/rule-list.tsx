@@ -5,6 +5,7 @@ import { nextWindowChange } from "@/lib/rules/status";
 import { FILTER_KEYS, FILTER_LABELS, PAGE_SIZE, hrefFor, type FilterKey, type RuleQuery, type RuleTab } from "@/lib/rules/query";
 import { FilterDialog } from "./filter-dialog";
 import { RememberListUrl } from "./list-url";
+import { LoadMoreLabel } from "./load-more-label";
 import { NowProvider } from "./now-provider";
 import { RuleCard } from "./rule-card";
 import { RoutingWarnings } from "./routing-warnings";
@@ -126,7 +127,7 @@ export function RuleList({
                 scroll={false}
                 className="block rounded-xl border border-slate-200 bg-white py-3 text-center text-sm font-medium text-slate-700 shadow-sm transition hover:bg-slate-50 md:mx-auto md:max-w-sm"
               >
-                Load more · {shown} of {result.total}
+                <LoadMoreLabel shown={shown} total={result.total} />
               </Link>
             ) : (
               <p className="py-3 text-center text-sm text-slate-500">

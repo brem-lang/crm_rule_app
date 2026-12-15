@@ -1,5 +1,6 @@
 "use client";
 
+import { startNavigationProgress } from "@/components/navigation-progress";
 import { useRouter } from "next/navigation";
 import { useRef, useState } from "react";
 import { FilterIcon, XIcon } from "@/components/ui/icons";
@@ -48,7 +49,9 @@ export function FilterDialog({ query, facets }: { query: RuleQuery; facets: Rule
 
   function apply(next: Facets) {
     dialog.current?.close();
-    router.push(hrefFor(query, next), { scroll: false });
+    const href = hrefFor(query, next);
+    startNavigationProgress(href);
+    router.push(href, { scroll: false });
   }
 
   return (

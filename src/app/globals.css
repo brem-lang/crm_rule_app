@@ -37,3 +37,17 @@ body {
     text-overflow: ellipsis;
   }
 }
+
+/* Top navigation bar: quick start, then slows down; never reaches the end on its own. */
+@keyframes nav-progress {
+  0% { width: 0; }
+  10% { width: 30%; }
+  50% { width: 70%; }
+  100% { width: 92%; }
+}
+.nav-progress {
+  animation: nav-progress 8s cubic-bezier(0.1, 0.7, 0.3, 1) forwards;
+}
+@media (prefers-reduced-motion: reduce) {
+  .nav-progress { animation: none; width: 100%; opacity: 0.6; }
+}

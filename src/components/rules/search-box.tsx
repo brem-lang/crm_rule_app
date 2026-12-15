@@ -1,5 +1,6 @@
 "use client";
 
+import { startNavigationProgress } from "@/components/navigation-progress";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, useTransition } from "react";
 import { SearchIcon } from "@/components/ui/icons";
@@ -33,7 +34,9 @@ export function SearchBox({ query }: { query: RuleQuery }) {
     clearTimeout(timer.current);
     timer.current = setTimeout(() => {
       startTransition(() => {
-        router.replace(hrefFor(latestQuery.current, { q: next.trim() }), { scroll: false });
+        const href = hrefFor(latestQuery.current, { q: next.trim() });
+        startNavigationProgress(href);
+        router.replace(href, { scroll: false });
       });
     }, 300);
   }
