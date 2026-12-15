@@ -8,6 +8,7 @@ import { RuleDetail } from "@/components/rules/rule-detail";
 import { ArrowLeftIcon } from "@/components/ui/icons";
 import { APP_NAME } from "@/config/site";
 import { requireUser } from "@/lib/auth/session";
+import { writesEnabled } from "@/lib/rules/mutations";
 import { nextWindowChange } from "@/lib/rules/status";
 import { RulesApiError, getRule, getRuleRotation } from "@/lib/rules/repository";
 
@@ -67,7 +68,7 @@ async function Rule({ params }: { params: Params }) {
 
   return (
     <NowProvider initialNow={found.asOf} refreshAt={nextWindowChange([found.rule], found.asOf)}>
-      <RuleDetail rule={found.rule} rotation={rotation} />
+      <RuleDetail rule={found.rule} rotation={rotation} canEdit={writesEnabled()} />
     </NowProvider>
   );
 }

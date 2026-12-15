@@ -1,10 +1,19 @@
 import "server-only";
-import { RulesApiError, apiGet, toLookups, toRotationGroup, toRuleList, toRuleView } from "./api";
+import {
+  RulesApiError,
+  apiGet,
+  toAdvertiserCountryCaps,
+  toAdvertiserWorkingHours,
+  toLookups,
+  toRotationGroup,
+  toRuleList,
+  toRuleView,
+} from "./api";
 import { isUuid, type RuleQuery } from "./query";
-import type { Party, RotationGroup, RoutingWarning, RuleView } from "./types";
+import type { AdvertiserCountryCaps, AdvertiserWorkingHours, Party, RotationGroup, RoutingWarning, RuleView } from "./types";
 
 // Data-access layer for distribution rules: reads from the CRM API.
-// Read-only for now; create/update/delete will be added here later.
+// Writes live in ./mutations.ts.
 
 const API_MAX_PAGE = 100;
 const LOOKUP_TTL_MS = 5 * 60 * 1000;
@@ -80,6 +89,17 @@ export async function getRuleFacets(): Promise<RuleFacets> {
   return facetCache.value;
 }
 
+/** Drop cached filter options (after a write adds/removes rules). */
+export function invalidateFacets() {
+  facetCache = null;
+}
+
+/** Every affiliate and advertiser (not only those with rules), for pickers. Never cached. */
+export async function getRuleOptions(): Promise<{ affiliates: Party[]; advertisers: Party[] }> {
+  const lookups = toLookups(await apiGet("/lookups"), { onlyWithRules: false });
+  return { affiliates: lookups.affiliates, advertisers: lookups.advertisers };
+}
+
 /** One rule by id (with read time), or null if the id is invalid or the API says 404. */
 export async function getRule(id: string): Promise<{ rule: RuleView; asOf: number } | null> {
   if (!isUuid(id)) return null;
@@ -104,6 +124,25 @@ export async function getRuleRotation(id: string): Promise<RotationGroup | null>
     if (err instanceof RulesApiError && err.status === 404) return null;
     throw err;
   }
+}
+
+async function getOrNull<T>(path: string, map: (body: Record<string, unknown>) => T | null): Promise<T | null> {
+  try {
+    return map(await apiGet(path));
+  } catch (err) {
+    if (err instanceof RulesApiError && err.status === 404) return null;
+    throw err;
+  }
+}
+
+export function getAdvertiserCountryCaps(id: string): Promise<AdvertiserCountryCaps | null> {
+  if (!isUuid(id)) return Promise.resolve(null);
+  return getOrNull(`/advertisers/${id.toLowerCase()}/country-caps`, toAdvertiserCountryCaps);
+}
+
+export function getAdvertiserWorkingHours(id: string): Promise<AdvertiserWorkingHours | null> {
+  if (!isUuid(id)) return Promise.resolve(null);
+  return getOrNull(`/advertisers/${id.toLowerCase()}/working-hours`, toAdvertiserWorkingHours);
 }
 
 export { RulesApiError };

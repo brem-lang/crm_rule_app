@@ -60,6 +60,7 @@ describe("toRuleView", () => {
         advertiserCountry: null,
       },
       rotation: { position: 1, groupSize: 3, isNext: true, label: "Next lead" },
+      schedule: { startTime: null, endTime: null, weekly: null },
       timezone: "UTC",
       createdAt: "2026-12-14T10:00:00.000000+00:00",
       updatedAt: "2026-12-14T11:00:00.000000+00:00",

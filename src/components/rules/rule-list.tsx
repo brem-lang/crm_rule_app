@@ -8,6 +8,7 @@ import { RememberListUrl } from "./list-url";
 import { NowProvider } from "./now-provider";
 import { RuleCard } from "./rule-card";
 import { RoutingWarnings } from "./routing-warnings";
+import { SelectionProvider } from "./selection";
 import { SearchBox } from "./search-box";
 
 const TAB_LABELS: Record<RuleTab, string> = { all: "All", active: "Active", inactive: "Inactive" };
@@ -26,11 +27,15 @@ export function RuleList({
   result,
   facets,
   now,
+  canEdit,
+  notice,
 }: {
   query: RuleQuery;
   result: RuleListResult;
   facets: RuleFacets;
   now: number;
+  canEdit: boolean;
+  notice?: string | null;
 }) {
   const chips = FILTER_KEYS.filter((k) => query[k].length > 0);
   const shown = result.items.length;
@@ -87,6 +92,11 @@ export function RuleList({
       </div>
 
       <section aria-label="Rules" className="mx-auto max-w-6xl px-4 py-4 sm:px-6 sm:py-6">
+        {notice && (
+          <p role="status" className="mb-3 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">
+            {notice}
+          </p>
+        )}
         <RoutingWarnings warnings={result.warnings} />
         {shown === 0 ? (
           <div className="rounded-2xl border border-dashed border-slate-300 bg-white px-6 py-12 text-center">
@@ -98,11 +108,13 @@ export function RuleList({
           </div>
         ) : (
           <NowProvider initialNow={now} refreshAt={nextWindowChange(result.items, now)}>
-            <div className="grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-3 lg:gap-4">
-              {result.items.map((rule) => (
-                <RuleCard key={rule.id} rule={rule} />
-              ))}
-            </div>
+            {canEdit ? (
+              <SelectionProvider ids={result.items.map((r) => r.id)}>
+                <RuleGrid rules={result.items} canEdit />
+              </SelectionProvider>
+            ) : (
+              <RuleGrid rules={result.items} canEdit={false} />
+            )}
           </NowProvider>
         )}
 
@@ -125,5 +137,15 @@ export function RuleList({
         )}
       </section>
     </>
+  );
+}
+
+function RuleGrid({ rules, canEdit }: { rules: RuleListResult["items"]; canEdit: boolean }) {
+  return (
+    <div className="grid grid-cols-1 gap-3 pb-20 md:grid-cols-2 lg:grid-cols-3 lg:gap-4">
+      {rules.map((rule) => (
+        <RuleCard key={rule.id} rule={rule} canEdit={canEdit} />
+      ))}
+    </div>
   );
 }

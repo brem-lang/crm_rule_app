@@ -1,7 +1,10 @@
 import "server-only";
 import { unstable_rethrow } from "next/navigation";
+import { normalizeTime } from "./validation";
 import type {
   Advertiser,
+  AdvertiserCountryCaps,
+  AdvertiserWorkingHours,
   CountryCap,
   Party,
   PriorityType,
@@ -13,15 +16,18 @@ import type {
   StatusKind,
 } from "./types";
 
-// Read-only client for the CRM's distribution-rules-api. Server-only: the API
-// key grants full control of rules and must never reach the browser.
+// Client for the CRM's distribution-rules-api. Server-only: the API key grants
+// full control of rules and must never reach the browser.
 
 const TIMEOUT_MS = 10_000;
+const WRITE_TIMEOUT_MS = 20_000;
 
 export class RulesApiError extends Error {
   constructor(
     message: string,
     readonly status: number | null,
+    /** The CRM's own message and per-field errors (safe to show signed-in users). */
+    readonly detail: { message: string | null; fields: Record<string, string> } = { message: null, fields: {} },
   ) {
     super(message);
     this.name = "RulesApiError";
@@ -41,24 +47,54 @@ function config(): { baseUrl: string; apiKey: string } {
   return { baseUrl: url.toString().replace(/\/+$/, ""), apiKey };
 }
 
-// Only these paths may be requested: the list, lookups, one rule by UUID, or
-// its rotation group. (Read-only: no write routes are reachable from here.)
-const ALLOWED_PATH = /^(?:|\/lookups|\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}(?:\/rotation)?)$/i;
+type Method = "GET" | "POST" | "PATCH" | "PUT" | "DELETE";
 
-/** GET a path under the API base; params are URL-encoded. */
-export async function apiGet(path: string, params?: URLSearchParams): Promise<Record<string, unknown>> {
-  if (!ALLOWED_PATH.test(path)) throw new RulesApiError("Refusing to request an unexpected API path.", null);
+const ID = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
+
+// Every request must match one of these documented routes (method + path).
+// Rotation leads (customer names/emails) are deliberately not reachable.
+const ROUTES: { method: Method; path: RegExp; name: string }[] = [
+  { method: "GET", path: /^$/, name: "/" },
+  { method: "POST", path: /^$/, name: "/" },
+  { method: "GET", path: /^\/lookups$/, name: "/lookups" },
+  { method: "POST", path: /^\/bulk$/, name: "/bulk" },
+  { method: "PATCH", path: /^\/bulk$/, name: "/bulk" },
+  { method: "POST", path: /^\/bulk-delete$/, name: "/bulk-delete" },
+  { method: "GET", path: new RegExp(`^/${ID}$`, "i"), name: "/:id" },
+  { method: "PATCH", path: new RegExp(`^/${ID}$`, "i"), name: "/:id" },
+  { method: "DELETE", path: new RegExp(`^/${ID}$`, "i"), name: "/:id" },
+  { method: "GET", path: new RegExp(`^/${ID}/rotation$`, "i"), name: "/:id/rotation" },
+  { method: "POST", path: new RegExp(`^/${ID}/rotation/reset$`, "i"), name: "/:id/rotation/reset" },
+  { method: "GET", path: new RegExp(`^/advertisers/${ID}/country-caps$`, "i"), name: "/advertisers/:id/country-caps" },
+  { method: "PUT", path: new RegExp(`^/advertisers/${ID}/country-caps$`, "i"), name: "/advertisers/:id/country-caps" },
+  { method: "GET", path: new RegExp(`^/advertisers/${ID}/working-hours$`, "i"), name: "/advertisers/:id/working-hours" },
+  { method: "PUT", path: new RegExp(`^/advertisers/${ID}/working-hours$`, "i"), name: "/advertisers/:id/working-hours" },
+  { method: "PATCH", path: new RegExp(`^/advertisers/${ID}/distribution$`, "i"), name: "/advertisers/:id/distribution" },
+];
+
+async function request(
+  method: Method,
+  path: string,
+  { params, body }: { params?: URLSearchParams; body?: unknown } = {},
+): Promise<Record<string, unknown>> {
+  const route = ROUTES.find((r) => r.method === method && r.path.test(path));
+  if (!route) throw new RulesApiError("Refusing to request an unexpected API route.", null);
+  const label = `${method} ${route.name}`; // for logs: never the id, URL or key
   const { baseUrl, apiKey } = config();
   const url = `${baseUrl}${path}${params && params.size ? `?${params}` : ""}`;
+
+  const headers: Record<string, string> = { "Api-Key": apiKey, Accept: "application/json" };
+  if (body !== undefined) headers["Content-Type"] = "application/json";
 
   let res: Response;
   try {
     res = await fetch(url, {
-      method: "GET",
-      headers: { "Api-Key": apiKey, Accept: "application/json" },
+      method,
+      headers,
+      body: body === undefined ? undefined : JSON.stringify(body),
       cache: "no-store",
       redirect: "error",
-      signal: AbortSignal.timeout(TIMEOUT_MS),
+      signal: AbortSignal.timeout(method === "GET" ? TIMEOUT_MS : WRITE_TIMEOUT_MS),
     });
   } catch (err) {
     // Let Next.js handle its own control-flow errors (e.g. fetches cancelled
@@ -67,35 +103,50 @@ export async function apiGet(path: string, params?: URLSearchParams): Promise<Re
     const reason = err instanceof Error && err.name === "TimeoutError" ? "timed out" : "network error";
     // Low-level code only (e.g. ECONNRESET, AbortError); never the URL or key.
     const cause = err instanceof Error ? ((err.cause as { code?: string } | undefined)?.code ?? err.name) : "unknown";
-    throw new RulesApiError(`Rules API ${reason} (GET ${describe(path)}, ${cause}).`, null);
+    throw new RulesApiError(`Rules API ${reason} (${label}, ${cause}).`, null);
   }
 
-  let body: unknown;
+  let json: unknown;
   try {
-    body = await res.json();
+    json = await res.json();
   } catch {
-    throw new RulesApiError(`Rules API returned non-JSON (HTTP ${res.status}).`, res.status);
+    throw new RulesApiError(`Rules API returned non-JSON (${label}, HTTP ${res.status}).`, res.status);
   }
-  if (!res.ok || !isObject(body) || body.success !== true) {
+  if (!res.ok || !isObject(json) || json.success !== true) {
+    const b = obj(json);
+    const fields: Record<string, string> = {};
+    for (const [k, v] of Object.entries(obj(b.errors))) {
+      if (typeof v === "string") fields[k.slice(0, 60)] = v.slice(0, 300);
+    }
+    const message = typeof b.message === "string" ? b.message.slice(0, 300) : null;
     // Never include the key or full URL in errors/logs.
-    throw new RulesApiError(`Rules API request failed (GET ${describe(path)}, HTTP ${res.status}).`, res.status);
+    throw new RulesApiError(`Rules API request failed (${label}, HTTP ${res.status}).`, res.status, { message, fields });
   }
-  return body;
+  return json;
 }
 
-/** Path for logs, without the rule id. */
-function describe(path: string): string {
-  if (path === "" || path === "/lookups") return path || "/";
-  return path.endsWith("/rotation") ? "/:id/rotation" : "/:id";
+/** GET a documented read route; params are URL-encoded. */
+export function apiGet(path: string, params?: URLSearchParams): Promise<Record<string, unknown>> {
+  return request("GET", path, { params });
+}
+
+/** Send a documented write. Never retried (a retry could create twice). */
+export function apiSend(
+  method: Exclude<Method, "GET">,
+  path: string,
+  body?: unknown,
+  params?: URLSearchParams,
+): Promise<Record<string, unknown>> {
+  return request(method, path, { body, params });
 }
 
 // ---- Response mapping (the API is trusted for auth, not for shape) ----
 
-function isObject(v: unknown): v is Record<string, unknown> {
+export function isObject(v: unknown): v is Record<string, unknown> {
   return typeof v === "object" && v !== null && !Array.isArray(v);
 }
 const str = (v: unknown): string | null => (typeof v === "string" ? v : null);
-const int = (v: unknown): number | null => (typeof v === "number" && Number.isFinite(v) ? Math.trunc(v) : null);
+export const int = (v: unknown): number | null => (typeof v === "number" && Number.isFinite(v) ? Math.trunc(v) : null);
 const obj = (v: unknown): Record<string, unknown> => (isObject(v) ? v : {});
 const strings = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : []);
 
@@ -196,6 +247,11 @@ export function toRuleView(raw: unknown, asOf: number = Date.now()): RuleView | 
       advertiserCountry: toCountryCap(caps.advertiser_country),
     },
     rotation: toRotation(raw.rotation),
+    schedule: {
+      startTime: normalizeTime(raw.start_time),
+      endTime: normalizeTime(raw.end_time),
+      weekly: isObject(raw.weekly_schedule) ? raw.weekly_schedule : null,
+    },
     timezone,
     createdAt: str(raw.created_at) ?? "",
     updatedAt: str(raw.updated_at) ?? "",
@@ -244,10 +300,10 @@ export function toRuleList(
 
 export type Lookups = { affiliates: Party[]; advertisers: Party[]; countries: string[] };
 
-export function toLookups(body: Record<string, unknown>): Lookups {
+export function toLookups(body: Record<string, unknown>, { onlyWithRules = true } = {}): Lookups {
   const data = obj(body.data);
-  // The CRM page only offers affiliates/advertisers/countries that have rules.
-  const restrictTo = (key: string) => (Array.isArray(data[key]) ? new Set(strings(data[key])) : null);
+  // The CRM page's filters only offer affiliates/advertisers/countries that have rules.
+  const restrictTo = (key: string) => (onlyWithRules && Array.isArray(data[key]) ? new Set(strings(data[key])) : null);
   const parties = (v: unknown, only: Set<string> | null) =>
     (Array.isArray(v) ? v : [])
       .map((p) => toParty(p, null))
@@ -277,4 +333,31 @@ export function toRotationGroup(body: Record<string, unknown>): RotationGroup | 
     }))
     .sort((a, b) => a.position - b.position);
   return { title: str(d.title) ?? "Rotation group", countingSince: str(d.counting_since), members };
+}
+
+export function toAdvertiserCountryCaps(body: Record<string, unknown>): AdvertiserCountryCaps | null {
+  const d = obj(body.data);
+  const advertiser = toParty(d.advertiser, null);
+  if (!advertiser) return null;
+  const caps = (Array.isArray(d.caps) ? d.caps : []).filter(isObject).flatMap((c) => {
+    const country = str(c.country_code)?.toUpperCase();
+    return country
+      ? [{ country, dailyCap: int(c.daily_cap), hourlyCap: int(c.hourly_cap), timezone: str(c.timezone) || "UTC", active: c.is_active !== false }]
+      : [];
+  });
+  return { advertiser, caps };
+}
+
+export function toAdvertiserWorkingHours(body: Record<string, unknown>): AdvertiserWorkingHours | null {
+  const d = obj(body.data);
+  const advertiser = toParty(d.advertiser, null);
+  if (!advertiser) return null;
+  return {
+    advertiser,
+    hasSettings: d.has_settings === true,
+    summary: str(d.summary),
+    weekly: isObject(d.weekly_schedule) ? d.weekly_schedule : null,
+    timezone: str(d.timezone) || "UTC",
+    paused: d.paused === true,
+  };
 }

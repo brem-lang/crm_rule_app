@@ -17,10 +17,15 @@ import {
   shortId,
   typeLabel,
 } from "./rule-display";
+import { RuleSwitch } from "./rule-switch";
+import { useSelection } from "./selection";
 import { StateSwitch } from "./toggle";
 
-export function RuleCard({ rule }: { rule: RuleView }) {
+export function RuleCard({ rule, canEdit = false }: { rule: RuleView; canEdit?: boolean }) {
   const now = useNow();
+  const selection = useSelection();
+  const selecting = selection?.selecting ?? false;
+  const isSelected = selection?.selected.has(rule.id) ?? false;
   const { status, caps } = rule;
   const isOff = status.kind === "rule_off";
   const banner = BANNER_STYLE[status.kind];
@@ -29,16 +34,29 @@ export function RuleCard({ rule }: { rule: RuleView }) {
 
   return (
     <article
-      className={`relative flex flex-col rounded-2xl border border-slate-200 p-4 shadow-sm shadow-slate-900/[0.03] transition hover:border-slate-300 hover:shadow-md has-[a:focus-visible]:outline-2 has-[a:focus-visible]:outline-offset-2 has-[a:focus-visible]:outline-indigo-600 ${
+      className={`relative flex flex-col rounded-2xl border p-4 ${isSelected ? "border-indigo-400 ring-2 ring-indigo-500/30" : "border-slate-200"} shadow-sm shadow-slate-900/[0.03] transition hover:border-slate-300 hover:shadow-md has-[a:focus-visible]:outline-2 has-[a:focus-visible]:outline-offset-2 has-[a:focus-visible]:outline-indigo-600 ${
         isOff ? "bg-white/60" : "bg-white"
       }`}
     >
-      {/* Whole card opens the rule; the card has no other interactive elements. */}
-      <Link href={`/rules/${rule.id}`} className="absolute inset-0 z-10 rounded-2xl outline-none" aria-label={`View rule ${title}`} />
+      {selecting ? (
+        // Select mode: the whole card toggles selection.
+        <label className="absolute inset-0 z-30 cursor-pointer rounded-2xl">
+          <input
+            type="checkbox"
+            checked={isSelected}
+            onChange={() => selection?.toggle(rule.id)}
+            aria-label={`Select rule ${title}`}
+            className="absolute left-3 top-3 size-5 accent-indigo-600"
+          />
+        </label>
+      ) : (
+        // Whole card opens the rule; only the switch sits above this link.
+        <Link href={`/rules/${rule.id}`} className="absolute inset-0 z-10 rounded-2xl outline-none" aria-label={`View rule ${title}`} />
+      )}
 
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
-          <p className="font-mono text-xs text-slate-500" title={`Rule ID ${rule.id}`}>
+          <p className={`font-mono text-xs text-slate-500 ${selecting ? "pl-7" : ""}`} title={`Rule ID ${rule.id}`}>
             #{shortId(rule.id)} · {typeLabel(rule)}
           </p>
           <h2 title={title} className={`mt-0.5 truncate text-[15px] font-semibold ${isOff ? "text-slate-500" : "text-slate-900"}`}>
@@ -46,7 +64,11 @@ export function RuleCard({ rule }: { rule: RuleView }) {
           </h2>
           {rule.offer && <p className="mt-0.5 truncate text-xs text-slate-500">Offer: {rule.offer}</p>}
         </div>
-        <StateSwitch on={rule.enabled} label={rule.enabled ? "Rule is on" : "Rule is off"} />
+        {canEdit && !selecting ? (
+          <RuleSwitch id={rule.id} on={rule.enabled} name={title} />
+        ) : (
+          <StateSwitch on={rule.enabled} label={rule.enabled ? "Rule is on" : "Rule is off"} />
+        )}
       </div>
 
       <div className="mt-3 flex flex-wrap gap-1.5">

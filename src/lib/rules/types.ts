@@ -56,6 +56,8 @@ export type RuleView = {
   window: RuleWindow;
   caps: RuleCaps;
   rotation: Rotation | null;
+  /** The rule's own schedule as stored: HH:MM times and the CRM's weekly JSON (raw). */
+  schedule: { startTime: string | null; endTime: string | null; weekly: unknown };
   timezone: string;
   createdAt: string;
   updatedAt: string;
@@ -85,4 +87,19 @@ export type RotationGroup = {
   title: string;
   countingSince: string | null;
   members: RotationMember[];
+};
+
+export type AdvertiserCountryCaps = {
+  advertiser: Party;
+  caps: { country: string; dailyCap: number | null; hourlyCap: number | null; timezone: string; active: boolean }[];
+};
+
+export type AdvertiserWorkingHours = {
+  advertiser: Party;
+  hasSettings: boolean;
+  summary: string | null;
+  /** Raw CRM weekly JSON (null = 24/7). */
+  weekly: unknown;
+  timezone: string;
+  paused: boolean;
 };

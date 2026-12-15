@@ -7,6 +7,7 @@ import { RuleList } from "@/components/rules/rule-list";
 import { PlusIcon } from "@/components/ui/icons";
 import { APP_NAME } from "@/config/site";
 import { requireUser } from "@/lib/auth/session";
+import { writesEnabled } from "@/lib/rules/mutations";
 import { parseRuleQuery } from "@/lib/rules/query";
 import { RulesApiError, getRuleFacets, listRules, type RuleFacets } from "@/lib/rules/repository";
 
@@ -56,7 +57,9 @@ const NO_FACETS: RuleFacets = { affiliate: [], advertiser: [], country: [] };
 
 async function Rules({ searchParams }: { searchParams: SearchParams }) {
   await requireUser();
-  const query = parseRuleQuery(await searchParams);
+  const params = await searchParams;
+  const query = parseRuleQuery(params);
+  const notice = params.deleted === "1" ? "Rule deleted." : null;
 
   const [resultOutcome, facetsOutcome] = await Promise.allSettled([listRules(query), getRuleFacets()]);
   // Hand Next.js its internal errors (redirects, cancelled prerenders) back.
@@ -70,7 +73,7 @@ async function Rules({ searchParams }: { searchParams: SearchParams }) {
   }
   const result = resultOutcome.value;
   const facets = facetsOutcome.status === "fulfilled" ? facetsOutcome.value : NO_FACETS;
-  return <RuleList query={query} result={result} facets={facets} now={result.asOf} />;
+  return <RuleList query={query} result={result} facets={facets} now={result.asOf} canEdit={writesEnabled()} notice={notice} />;
 }
 
 function logApiError(what: string, err: unknown) {

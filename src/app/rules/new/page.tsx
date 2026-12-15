@@ -1,9 +1,14 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { unstable_rethrow } from "next/navigation";
 import { Suspense } from "react";
-import { ArrowLeftIcon } from "@/components/ui/icons";
+import { FormPage, FormSkeleton, Notice, WRITES_OFF } from "@/components/rules/page-shell";
+import { NEW_RULE, RuleForm } from "@/components/rules/rule-form";
 import { APP_NAME } from "@/config/site";
 import { requireUser } from "@/lib/auth/session";
+import { loadRuleFormOptions } from "@/lib/rules/form-data";
+import { writesEnabled } from "@/lib/rules/mutations";
+import { createRuleAction } from "../actions";
 
 export const metadata: Metadata = {
   title: `New rule · ${APP_NAME}`,
@@ -11,28 +16,36 @@ export const metadata: Metadata = {
 
 export default function NewRulePage() {
   return (
-    <div className="flex min-h-dvh flex-1 flex-col bg-slate-50">
-      <main className="mx-auto w-full max-w-xl px-4 py-8 sm:px-6">
-        <Link href="/" className="inline-flex items-center gap-1.5 text-sm font-medium text-slate-600 hover:text-slate-900">
-          <ArrowLeftIcon className="size-4" /> Distribution Rules
-        </Link>
-        <h1 className="mt-4 text-xl font-bold tracking-tight text-slate-900">New rule</h1>
-        <Suspense fallback={null}>
-          <Placeholder />
-        </Suspense>
-      </main>
-    </div>
+    <FormPage
+      backHref="/"
+      backLabel="Distribution Rules"
+      title="New rule"
+      subtitle={
+        <>
+          One affiliate, advertiser and country.{" "}
+          <Link href="/rules/new/bulk" className="font-semibold text-indigo-600 hover:text-indigo-500">
+            Add many at once →
+          </Link>
+        </>
+      }
+    >
+      <Suspense fallback={<FormSkeleton />}>
+        <NewRule />
+      </Suspense>
+    </FormPage>
   );
 }
 
-async function Placeholder() {
+async function NewRule() {
   await requireUser();
-  return (
-    <div className="mt-4 rounded-2xl border border-dashed border-slate-300 bg-white px-6 py-10 text-center">
-      <p className="font-medium text-slate-900">The rule builder is coming next</p>
-      <p className="mt-1 text-sm text-slate-500">
-        Creating and editing rules will be added once the rule form is designed.
-      </p>
-    </div>
-  );
+  if (!writesEnabled()) return WRITES_OFF;
+  let options;
+  try {
+    options = await loadRuleFormOptions();
+  } catch (err) {
+    unstable_rethrow(err);
+    console.error("[rules] failed to load form options");
+    return <Notice title="Couldn't load affiliates and advertisers from the CRM">Please try again in a moment.</Notice>;
+  }
+  return <RuleForm mode="create" action={createRuleAction} options={options} initial={NEW_RULE} cancelHref="/" />;
 }

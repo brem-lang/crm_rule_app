@@ -1,6 +1,9 @@
 "use client";
 
+import Link from "next/link";
 import type { ReactNode } from "react";
+import { deleteRuleAction, resetRotationAction, resumeAdvertiserAction } from "@/app/rules/actions";
+import { secondaryButton } from "@/components/ui/form";
 import { countryName } from "@/lib/rules/countries";
 import { describeWindow, progressTone } from "@/lib/rules/status";
 import { formatClock, formatDuration, zonedMinutes } from "@/lib/rules/time";
@@ -18,6 +21,8 @@ import {
   shortId,
   typeLabel,
 } from "./rule-display";
+import { ConfirmButton } from "./confirm-button";
+import { RuleSwitch } from "./rule-switch";
 import { StateSwitch } from "./toggle";
 
 // Fixed locale + UTC so server and browser render the same text.
@@ -34,7 +39,17 @@ function formatTimestamp(iso: string | null): string {
   return Number.isNaN(t) ? "—" : `${timestampFormat.format(t)} UTC`;
 }
 
-export function RuleDetail({ rule, rotation }: { rule: RuleView; rotation: RotationGroup | null | "error" }) {
+const smallButton = `${secondaryButton} h-9 px-3`;
+
+export function RuleDetail({
+  rule,
+  rotation,
+  canEdit,
+}: {
+  rule: RuleView;
+  rotation: RotationGroup | null | "error";
+  canEdit: boolean;
+}) {
   const now = useNow();
   const { status, caps } = rule;
   const isOff = status.kind === "rule_off";
@@ -55,7 +70,11 @@ export function RuleDetail({ rule, rotation }: { rule: RuleView; rotation: Rotat
             {rule.offer && <p className="mt-1 text-sm text-slate-500">Offer: {rule.offer}</p>}
           </div>
           <div className="flex shrink-0 flex-col items-end gap-1">
-            <StateSwitch on={rule.enabled} label={rule.enabled ? "Rule is on" : "Rule is off"} />
+            {canEdit ? (
+              <RuleSwitch id={rule.id} on={rule.enabled} name={`${rule.affiliate.name} → ${rule.advertiser.name}`} />
+            ) : (
+              <StateSwitch on={rule.enabled} label={rule.enabled ? "Rule is on" : "Rule is off"} />
+            )}
             <span className="text-xs text-slate-500">{rule.enabled ? "On" : "Off"}</span>
           </div>
         </div>
@@ -69,7 +88,43 @@ export function RuleDetail({ rule, rotation }: { rule: RuleView; rotation: Rotat
         </div>
 
         {status.reason && (
-          <p className={`mt-4 rounded-lg px-3 py-2 text-sm ${banner ?? "bg-slate-50 text-slate-700"}`}>{status.reason}</p>
+          <div className={`mt-4 flex flex-wrap items-center justify-between gap-2 rounded-lg px-3 py-2 text-sm ${banner ?? "bg-slate-50 text-slate-700"}`}>
+            <span>{status.reason}</span>
+            {canEdit && rule.advertiser.paused && (
+              <ConfirmButton
+                label="Resume advertiser"
+                className="rounded-lg bg-white px-3 py-1.5 text-xs font-semibold text-amber-900 shadow-sm ring-1 ring-amber-300 hover:bg-amber-100"
+                title={`Resume ${rule.advertiser.name}?`}
+                body={<p>Turns distribution back on for this advertiser. All of its rules can receive leads again.</p>}
+                confirmLabel="Resume"
+                run={() => resumeAdvertiserAction(rule.advertiser.id)}
+              />
+            )}
+          </div>
+        )}
+
+        {canEdit && (
+          <div className="mt-4 flex flex-wrap gap-2 border-t border-slate-100 pt-4">
+            <Link href={`/rules/${rule.id}/edit`} className={smallButton}>
+              Edit
+            </Link>
+            <ConfirmButton
+              label="Delete"
+              className={`${smallButton} border-red-200 text-red-700 hover:bg-red-50`}
+              title="Delete this rule?"
+              body={
+                <p>
+                  <strong className="text-slate-900">
+                    {rule.affiliate.name} → {rule.advertiser.name} · {rule.country}
+                  </strong>{" "}
+                  will be removed from the CRM and stop routing leads. This can&apos;t be undone.
+                </p>
+              }
+              confirmLabel="Delete rule"
+              danger
+              run={() => deleteRuleAction(rule.id, rule.updatedAt || null)}
+            />
+          </div>
         )}
       </section>
 
@@ -120,6 +175,14 @@ export function RuleDetail({ rule, rotation }: { rule: RuleView; rotation: Rotat
         <Panel title="Affiliate & advertiser">
           <PartyRow label="Affiliate" party={rule.affiliate} />
           <PartyRow label="Advertiser" party={rule.advertiser} paused={rule.advertiser.paused} />
+          <div className="flex flex-wrap gap-2 pt-1">
+            <Link href={`/advertisers/${rule.advertiser.id}/working-hours?rule=${rule.id}`} className={smallButton}>
+              Advertiser hours
+            </Link>
+            <Link href={`/advertisers/${rule.advertiser.id}/country-caps?rule=${rule.id}`} className={smallButton}>
+              Country caps
+            </Link>
+          </div>
         </Panel>
       </div>
 
@@ -140,7 +203,7 @@ export function RuleDetail({ rule, rotation }: { rule: RuleView; rotation: Rotat
           <p className="text-sm text-slate-500">Couldn&apos;t load the rotation group right now.</p>
         </Panel>
       ) : (
-        rotation && <RotationPanel group={rotation} currentRuleId={rule.id} />
+        rotation && <RotationPanel group={rotation} currentRuleId={rule.id} canEdit={canEdit} />
       )}
 
       <Panel title="Record">
@@ -155,7 +218,7 @@ export function RuleDetail({ rule, rotation }: { rule: RuleView; rotation: Rotat
   );
 }
 
-function RotationPanel({ group, currentRuleId }: { group: RotationGroup; currentRuleId: string }) {
+function RotationPanel({ group, currentRuleId, canEdit }: { group: RotationGroup; currentRuleId: string; canEdit: boolean }) {
   return (
     <Panel title="Rotation">
       <p className="text-sm text-slate-600">{group.title}</p>
@@ -178,6 +241,16 @@ function RotationPanel({ group, currentRuleId }: { group: RotationGroup; current
           </li>
         ))}
       </ol>
+      {canEdit && (
+        <ConfirmButton
+          label="Reset rotation"
+          className={smallButton}
+          title="Reset this rotation?"
+          body={<p>Starts the turns over: every advertiser&apos;s count in this group goes back to 0. The CRM won&apos;t record this in the rules&apos; History.</p>}
+          confirmLabel="Reset"
+          run={() => resetRotationAction(currentRuleId)}
+        />
+      )}
     </Panel>
   );
 }

@@ -13,7 +13,7 @@ npm run dev          # http://localhost:3000
 
 ## Distribution Rules (homepage)
 
-`/` lists distribution rules from the CRM's `distribution-rules-api` (**read-only** for now):
+`/` lists distribution rules from the CRM's `distribution-rules-api`:
 search, filters (affiliate, advertiser, countries, type), All/Active/Inactive tabs, Load more and
 the CRM's routing warnings. Search and filters live in the URL, so views can be shared.
 
@@ -25,7 +25,17 @@ the CRM's routing warnings. Search and filters live in the URL, so views can be 
   turns them into display text (live countdowns); the page reloads when a working-hours window flips.
 - **Rule view:** tapping a card opens `/rules/[id]`: status + reason, today's usage, routing,
   working hours (rule and advertiser), country cap pools, the round-robin group, record details.
-- **Not yet:** edits (rules, Resume, rotation reset, country caps, working hours) and View leads.
+- **Editing** (when `RULES_WRITE_ENABLED=true`): create (`/rules/new`), Add Rules in bulk
+  (`/rules/new/bulk`), edit (`/rules/[id]/edit`), on/off switch on cards and the rule page, delete,
+  Select mode on the list for bulk edit/delete, Reset rotation, Resume a paused advertiser, and the
+  advertiser's working hours and country caps (`/advertisers/[id]/…`).
+  - All writes are server actions (`src/app/rules/actions.ts`): session check, write switch, input
+    validation (`src/lib/rules/validation.ts`), then the CRM via `src/lib/rules/mutations.ts`.
+  - Only documented routes can be called (method + path allowlist in `api.ts`). Rotation leads
+    (customer names/emails) are not reachable.
+  - Edits and deletes send `expected_updated_at`; if the rule changed in the CRM meanwhile, nothing is
+    written and the user is asked to reload. Writes are never retried.
+  - Each write logs one `[audit]` line: user, action, target id, result (never the key or body).
 - **Tests:** `npm test` (Vitest; the API is mocked, so tests never call the CRM).
 
 ## Authentication
